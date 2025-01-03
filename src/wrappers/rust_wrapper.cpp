@@ -342,10 +342,6 @@ std::string rust_wrapper_t::get_program_id() {
   }
 
   std::string sysroot = strip(result.std_out);
-  std::string cwd = file::get_cwd();
-
-  // Add cwd to the hash.
-  hasher.update(cwd);
 
   // Hash all the compiler shared libraries.
   for (const auto& shared_library : get_compiler_shared_libraries(sysroot)) {
