@@ -19,6 +19,7 @@
 
 #include <wrappers/rust_wrapper.hpp>
 
+#include <base/debug_utils.hpp>
 #include <base/env_utils.hpp>
 #include <base/file_utils.hpp>
 #include <base/hasher.hpp>
@@ -91,6 +92,7 @@ void get_option_type(const std::string& argument, option_info_t& option_info) {
           {"--cfg", {IGNORED, YES}},
           {"-L", {option_type_t::LIBRARY_PATH, YES}},
           {"-l", {option_type_t::LIBRARY, YES}},
+          {"--check-cfg", {IGNORED, YES}},
           {"--crate-type", {option_type_t::CRATE_TYPE, YES}},
           {"--crate-name", {option_type_t::CRATE_NAME, YES}},
           {"--edition", {IGNORED, YES}},
@@ -144,7 +146,6 @@ bool needs_argument(const option_info_t& option_info) {
 // all options available to an invocation of rustc.
 option_info_t parse_argument(const std::string& argument) {
   option_info_t result;
-
   // This parses all possible options:
   // 1) starting with "--" and either having " " or "=" as delimiter.
   // 2) starting with "-" and then one single character out of [hLlgOoAWDFCVv]
@@ -273,7 +274,7 @@ std::map<std::string, expected_file_t> rust_wrapper_t::get_build_files() {
 
   string_list_t files;
 
-  // We get the path to the library file by calling `rustc ... --print file-names. We allways expect
+  // We get the path to the library file by calling `rustc ... --print file-names. We always expect
   // to build this file. The fact that we can't know (without platform dependent checks) the
   // extension of the library is the reason for calling `rustc` at all.
   // TODO(farre): This has potential for optimization. If we can figure out the filename of the
@@ -281,7 +282,7 @@ std::map<std::string, expected_file_t> rust_wrapper_t::get_build_files() {
   const auto& args = m_args + string_list_t{"--print", "file-names"};
   const auto& result = run_rustc(args, true);
   if (result.return_code != 0) {
-    panic(m_crate_name, "Failed to call " + args.join(""));
+    panic(m_crate_name, "Failed to call " + args.join(" "));
   }
 
   files += string_list_t(result.std_out, "\n");
@@ -510,8 +511,8 @@ string_list_t rust_wrapper_t::parse_options(const string_list_t& unresolved_argu
             continue;
           }
         }
-        if (option == "incremental") {
-          errors += "Can't cache incremental builds";
+        if (argument[0] == "incremental") {
+          debug::log(debug::INFO) << "Incremental compilation requested, but not supported";
           continue;
         }
         break;
@@ -671,7 +672,7 @@ void rust_wrapper_t::process_implicit_input_files_and_relevant_env_vars() {
   auto result = run_rustc(filtered_args, false);
 
   if (result.return_code != 0) {
-    panic(m_crate_name, "Failed to call " + m_args.join(""));
+    panic(m_crate_name, "Failed to call " + filtered_args.join(" "));
   }
 
   string_list_t lines = string_list_t(file::read(tmp_file.path()), "\n");
