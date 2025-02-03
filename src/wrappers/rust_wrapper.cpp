@@ -41,7 +41,7 @@ namespace {
 const std::string HASH_VERSION = "1";
 
 // Categories of options that can be passed to rustc and how we handle them.
-enum class option_type_t {
+enum class option_type_t : uint8_t {
   UNSUPPORTED,
   UNHANDLED,
   IGNORED,
@@ -60,7 +60,7 @@ enum class option_type_t {
 
 // Does the option require an argument, either on the form of --option value, --option=value, -opt
 // value and sometimes -optvalue.
-enum class has_argument_t {
+enum class has_argument_t : uint8_t {
   NO,
   YES,
 };
@@ -203,7 +203,7 @@ sys::run_result_t run_rustc(const string_list_t& args, const bool quiet) {
   return sys::run(args, quiet);
 }
 
-// Get all shared libraries available to rustc. This has platorm specific details, but is also
+// Get all shared libraries available to rustc. This has platform specific details, but is also
 // rustspecific at the same time, so we keep it here.
 string_list_t get_compiler_shared_libraries(const std::string& sysroot) {
 #if defined(_WIN32)
@@ -380,6 +380,31 @@ string_list_t rust_wrapper_t::get_input_files() {
   return string_list_t{m_input} + m_externs;
 }
 
+static std::string preprocess_file(const std::string& file) {
+  hasher_t hasher;
+  hasher.update_from_file(file);
+  return hasher.final().as_string();
+}
+
+// We include the hash of each source files that the crate depends on and also the hash of all the
+// external crate metadata that this crate depends on. This is probably the place where you can tell
+// that we're not actually caching the result of the source file compilation, but instead whole
+// crate creation.
+std::string rust_wrapper_t::preprocess_source() {
+  string_list_t sources;
+
+  for (const auto& file : get_implicit_input_files()) {
+    sources += preprocess_file(file);
+  }
+
+  for (const auto& file : m_externs) {
+    sources += preprocess_file(file);
+  }
+
+  // Delimit the sources with an arbitrarily chosen set of non-rust legal ascii control characters.
+  return sources.join("\n \f\a\r\r\e \n");
+}
+
 // Getting the implicit input files requires parsing .d files, which also will contribute
 // to the relevant environment variables. So we compute them together in
 // `rust_wrapper_t::get_implicit_input_files_and_relevant_env_vars`, which also makes sure that the
@@ -532,8 +557,8 @@ string_list_t rust_wrapper_t::parse_options(const string_list_t& unresolved_argu
           // working directory.
           externs += file::join(cwd, extern_lib);
         }
-        // The extern and where it's located aren't relevant arguments, since the
-        // contents of the externs libraries are used to create the program id.
+        // The extern and where it's located aren't relevant arguments, their content needs to be
+        // included in both the input files and the preprocessed source.
         continue;
       }
       case option_type_t::RESPONSE_FILE:
@@ -645,7 +670,7 @@ void rust_wrapper_t::process_implicit_input_files_and_relevant_env_vars() {
   string_list_t implicit_input_files;
   std::map<std::string, std::string> relevant_env_vars;
 
-  // We need a temporary directoy where we can emit all needed dependency information.
+  // We need a temporary directory where we can emit all needed dependency information.
   file::tmp_file_t tmp_file(sys::get_local_temp_folder(), ".d");
 
   // When calling rustc with "--emit=dep-info" we need to remove existing "--emit" along with
@@ -661,7 +686,7 @@ void rust_wrapper_t::process_implicit_input_files_and_relevant_env_vars() {
     filtered_args += arg;
   });
 
-  // Create the arguemnts list.
+  // Create the arguments list.
   filtered_args += {"-o", tmp_file.path(), "--emit=dep-info"};
 
   // And then call rustc.
