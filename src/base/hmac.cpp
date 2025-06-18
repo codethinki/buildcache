@@ -71,33 +71,37 @@ void set_uint32_be(const uint32_t x, uint8_t* ptr) {
 
 // Calculate the SHA1 hash for a message.
 // Based on pseudocode from Wikipedia: https://en.wikipedia.org/wiki/SHA-1#SHA-1_pseudocode
-sha1_hash_t sha1(const uint8_t* msg, size_t msg_size) {
+sha1_hash_t sha1(const uint8_t* msg, const size_t msg_size) {
   // The original message size, in bits.
   const uint64_t original_size_bits = static_cast<uint64_t>(msg_size) * 8U;
 
-  // The maximum number of extra bytes required for padding and meta data.
-  const size_t MAX_EXTRA_BYTES = 129U;
+  // The size of one "chunk": 512 bits.
+  static constexpr size_t CHUNK_BYTES = 64;
 
-  // Make a copy of the message into a new buffer.
-  std::vector<uint8_t> message(msg_size + MAX_EXTRA_BYTES);
-  std::copy(msg, msg + msg_size, message.data());
+  // Determine partition into head and tial (multiples of 512 bits + the rest).
+  const size_t num_plaincopy_chunks = msg_size / CHUNK_BYTES;
+  const size_t msg_head_size = num_plaincopy_chunks * CHUNK_BYTES;
+  const size_t msg_tail_size = msg_size - msg_head_size;
+  const size_t num_last_chunks = ((msg_tail_size + 1 + 8) > CHUNK_BYTES) ? 2 : 1;
+
+  // Copy the tail of the message into a "last chunks" buffer (that is padded with zeros and some
+  // metadata).
+  std::array<uint8_t, 2 * CHUNK_BYTES> last_chunks;
+  if (msg_tail_size > 0U) {
+    std::copy(msg + msg_head_size, msg + msg_size, last_chunks.data());
+  }
 
   // Set the first bit after the message to 1.
-  message[msg_size++] = 0x80U;
-
-  // Pad the message to a multiple of 512 bits (i.e. 64 characters), minus the 64-bit size (see
-  // below).
-  size_t padding = 64U - (msg_size % 64U);
-  padding = (padding >= 8U) ? (padding - 8U) : (padding + 64U - 8U);
-  if (padding > 0U) {
-    std::memset(&message[msg_size], 0, padding);
-    msg_size += padding;
-  }
+  last_chunks[msg_tail_size] = 0x80U;
 
   // Append the original size as a 64-bit big endian number.
+  const size_t size_idx = num_last_chunks * CHUNK_BYTES - 8U;
   for (int i = 0; i < 8; ++i) {
-    message[msg_size++] = static_cast<uint8_t>(original_size_bits >> (56 - 8 * i));
+    last_chunks[size_idx + i] = static_cast<uint8_t>(original_size_bits >> (56 - 8 * i));
   }
+
+  // Pad the last chunk with zeros.
+  std::memset(&last_chunks[msg_tail_size + 1], 0, size_idx - (msg_tail_size + 1));
 
   // Initial state of the hash.
   uint32_t h0 = 0x67452301U;
@@ -110,11 +114,13 @@ sha1_hash_t sha1(const uint8_t* msg, size_t msg_size) {
   uint32_t w[80];
 
   // Loop over all 512-bit chunks.
-  const size_t num_chunks = msg_size / 64U;
+  const size_t num_chunks = num_plaincopy_chunks + num_last_chunks;
   for (size_t j = 0U; j < num_chunks; ++j) {
     // Extract the chunk as sixteen 32-bit words.
+    const size_t idx = j * CHUNK_BYTES;
+    const uint8_t* src = (j < num_plaincopy_chunks) ? &msg[idx] : &last_chunks[idx - msg_head_size];
     for (size_t i = 0U; i < 16U; ++i) {
-      w[i] = get_uint32_be(&message[(j * 64) + (i * 4)]);
+      w[i] = get_uint32_be(&src[i * 4]);
     }
 
     // Extend the sixteen 32-bit words into eighty 32-bit words.
