@@ -99,8 +99,8 @@ bool is_supported_arg(const std::string& arg) {
       "--showtime",
       "--std",
       "--suppress",
-      // "--suppressions-list",
-      // "--suppress-xml",
+      "--suppressions-list",
+      "--suppress-xml",
       "--template",
       "--template-location",
       "-U",
@@ -273,12 +273,20 @@ std::map<std::string, std::string> cppcheck_wrapper_t::get_relevant_env_vars() {
 std::string cppcheck_wrapper_t::preprocess_source() {
   // Run the preprocessor step.
   const auto preprocessor_args = make_preprocessor_cmd();
-  auto result = sys::run(preprocessor_args);
-  if (result.return_code != 0) {
+  const auto run_result = sys::run(preprocessor_args);
+  if (run_result.return_code != 0) {
     throw std::runtime_error("Preprocessing command was unsuccessful.");
+  }
+  auto result = run_result.std_out;
+
+  // Include any suppression lists in the hash by appending them to the preprocessed source.
+  for (const auto& arg_pair : m_arg_pairs) {
+    if ((arg_pair.arg == "--suppressions-list") || (arg_pair.arg == "--suppress-xml")) {
+      result += "\1\2\3" + file::read(arg_pair.opt);
+    }
   }
 
   // Return the preprocessed output.
-  return result.std_out;
+  return result;
 }
 }  // namespace bcache
