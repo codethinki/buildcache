@@ -73,6 +73,10 @@ buildcache_add_test(NAME hmac_test
                     SOURCES hmac_test.cpp
                     LIBRARIES base)
 
+buildcache_add_test(NAME sha1_test
+                    SOURCES sha1_test.cpp
+                    LIBRARIES base)
+
 buildcache_add_test(NAME string_list_test
                     SOURCES string_list_test.cpp
                     LIBRARIES base)
