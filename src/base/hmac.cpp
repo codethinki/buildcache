@@ -22,13 +22,12 @@
 #include <base/sha1.hpp>
 #include <base/sha256.hpp>
 
-#ifdef HAS_OPENSSL
-#include <openssl/evp.h>
-#include <openssl/hmac.h>
-#elif defined(__APPLE__) && defined(__MACH__)
+#if defined(__APPLE__) && defined(__MACH__)
+// Use Apple Crypto.
 #include <CommonCrypto/CommonHMAC.h>
 #define HAS_APPLE_CRYPTO
 #elif defined(_WIN32)
+// Use Win32 Crypto.
 #undef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #undef NOMINMAX
@@ -40,8 +39,14 @@
 #include <cstring>
 // clang-format on
 #define HAS_WIN32_CRYPTO
+#elif defined(HAS_OPENSSL)
+// Use OpenSSL.
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
 #endif
-#if !(defined(HAS_APPLE_CRYPTO) || defined(HAS_WIN32_CRYPTO))
+
+#if !(defined(HAS_APPLE_CRYPTO) || defined(HAS_WIN32_CRYPTO) || defined(HAS_OPENSSL))
+// Use a custom HMAC implementation if none is provided by the system.
 #include <cstring>
 #define USE_CUSTOM_HMAC
 #endif
@@ -199,6 +204,18 @@ std::string sha1_hmac(const std::string& key, const std::string& data) {
     // ...and re-throw the exception.
     throw;
   }
+#elif defined(HAS_OPENSSL)
+  const unsigned char* result = HMAC(EVP_sha1(),
+                                     key.data(),
+                                     static_cast<int>(key.size()),
+                                     reinterpret_cast<const unsigned char*>(data.data()),
+                                     data.size(),
+                                     reinterpret_cast<unsigned char*>(digest.data()),
+                                     nullptr);
+
+  if (result == nullptr) {
+    throw std::runtime_error("HMAC-SHA256 computation failed");
+  }
 #else  // USE_CUSTOM_HMAC
   // Based on pseudocode from Wikipedia: https://en.wikipedia.org/wiki/HMAC#Implementation
 
@@ -243,23 +260,7 @@ std::string sha1_hmac(const std::string& key, const std::string& data) {
 }
 
 std::string sha256_hash(const std::string& data) {
-#ifdef HAS_OPENSSL
-  unsigned char digest[32];
-  EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-  if (ctx == nullptr) {
-    throw std::runtime_error("Failed to create EVP_MD_CTX");
-  }
-
-  if (EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) != 1 ||
-      EVP_DigestUpdate(ctx, data.data(), data.size()) != 1 ||
-      EVP_DigestFinal_ex(ctx, digest, nullptr) != 1) {
-    EVP_MD_CTX_free(ctx);
-    throw std::runtime_error("SHA256 computation failed");
-  }
-
-  EVP_MD_CTX_free(ctx);
-  return std::string(reinterpret_cast<const char*>(digest), 32);
-#elif defined(HAS_APPLE_CRYPTO)
+#if defined(HAS_APPLE_CRYPTO)
   unsigned char digest[CC_SHA256_DIGEST_LENGTH];
   CC_SHA256(data.data(), static_cast<CC_LONG>(data.size()), digest);
   return std::string(reinterpret_cast<const char*>(digest), CC_SHA256_DIGEST_LENGTH);
@@ -301,6 +302,22 @@ std::string sha256_hash(const std::string& data) {
     CryptReleaseContext(crypt_prov, 0);
     throw;
   }
+#elif defined(HAS_OPENSSL)
+  unsigned char digest[32];
+  EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+  if (ctx == nullptr) {
+    throw std::runtime_error("Failed to create EVP_MD_CTX");
+  }
+
+  if (EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) != 1 ||
+      EVP_DigestUpdate(ctx, data.data(), data.size()) != 1 ||
+      EVP_DigestFinal_ex(ctx, digest, nullptr) != 1) {
+    EVP_MD_CTX_free(ctx);
+    throw std::runtime_error("SHA256 computation failed");
+  }
+
+  EVP_MD_CTX_free(ctx);
+  return std::string(reinterpret_cast<const char*>(digest), 32);
 #else
   sha256_hash_t digest = sha256(reinterpret_cast<const uint8_t*>(data.data()), data.size());
   return std::string(reinterpret_cast<const char*>(digest.data()), digest.size());
@@ -308,24 +325,7 @@ std::string sha256_hash(const std::string& data) {
 }
 
 std::string sha256_hmac(const std::string& key, const std::string& data) {
-#ifdef HAS_OPENSSL
-  unsigned char digest[32];
-  unsigned int digest_len;
-
-  const unsigned char* result = HMAC(EVP_sha256(),
-                                     key.data(),
-                                     static_cast<int>(key.size()),
-                                     reinterpret_cast<const unsigned char*>(data.data()),
-                                     data.size(),
-                                     digest,
-                                     &digest_len);
-
-  if (result == nullptr) {
-    throw std::runtime_error("HMAC-SHA256 computation failed");
-  }
-
-  return std::string(reinterpret_cast<const char*>(digest), digest_len);
-#elif defined(HAS_APPLE_CRYPTO)
+#if defined(HAS_APPLE_CRYPTO)
   unsigned char digest[CC_SHA256_DIGEST_LENGTH];
   CCHmac(kCCHmacAlgSHA256, key.data(), key.size(), data.data(), data.size(), digest);
   return std::string(reinterpret_cast<const char*>(digest), CC_SHA256_DIGEST_LENGTH);
@@ -405,6 +405,23 @@ std::string sha256_hmac(const std::string& key, const std::string& data) {
     CryptReleaseContext(crypt_prov, 0);
     throw;
   }
+#elif defined(HAS_OPENSSL)
+  unsigned char digest[32];
+  unsigned int digest_len;
+
+  const unsigned char* result = HMAC(EVP_sha256(),
+                                     key.data(),
+                                     static_cast<int>(key.size()),
+                                     reinterpret_cast<const unsigned char*>(data.data()),
+                                     data.size(),
+                                     digest,
+                                     &digest_len);
+
+  if (result == nullptr) {
+    throw std::runtime_error("HMAC-SHA256 computation failed");
+  }
+
+  return std::string(reinterpret_cast<const char*>(digest), digest_len);
 #else
   // Based on pseudocode from Wikipedia: https://en.wikipedia.org/wiki/HMAC#Implementation
 
