@@ -34,6 +34,8 @@ set(BASE_SRC
   hmac.hpp
   sha1.cpp
   sha1.hpp
+  sha256.cpp
+  sha256.hpp
   serializer_utils.cpp
   serializer_utils.hpp
   string_list.hpp
