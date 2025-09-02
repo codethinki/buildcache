@@ -36,6 +36,7 @@ const std::string CONFIGURATION_FILE_NAME = "config.json";
 const int64_t DEFAULT_MAX_CACHE_SIZE = 5368709120L;        // 5 GiB
 const int64_t DEFAULT_MAX_LOCAL_ENTRY_SIZE = 134217728L;   // 128 MiB
 const int64_t DEFAULT_MAX_REMOTE_ENTRY_SIZE = 134217728L;  // 128 MiB
+const int32_t DEFAULT_S3_SIGNATURE_VERSION = 4;
 
 // Delimiter character for the LUA_PATH environment variable.
 #ifdef _WIN32
@@ -77,7 +78,7 @@ bool s_remote_locks;
 std::string s_remote;
 std::string s_s3_access;
 std::string s_s3_secret;
-bool s_s3_v2_signature;
+int32_t s_s3_signature_version;
 bool s_terminate_on_miss;
 
 std::string to_lower(const std::string& str) {
@@ -163,7 +164,7 @@ void set_defaults() noexcept {
   s_remote = std::string();
   s_s3_access = std::string();
   s_s3_secret = std::string();
-  s_s3_v2_signature = false;
+  s_s3_signature_version = DEFAULT_S3_SIGNATURE_VERSION;
   s_terminate_on_miss = false;
 }
 
@@ -379,6 +380,13 @@ void load_from_file(const std::string& file_name) {
     const auto* node = cJSON_GetObjectItemCaseSensitive(root, "s3_secret");
     if ((cJSON_IsString(node) != 0) && node->valuestring != nullptr) {
       s_s3_secret = std::string(node->valuestring);
+    }
+  }
+
+  {
+    const auto* node = cJSON_GetObjectItemCaseSensitive(root, "s3_signature_version");
+    if ((cJSON_IsString(node) != 0) && node->valuestring != nullptr) {
+      s_s3_signature_version = static_cast<int32_t>(node->valueint);
     }
   }
 
@@ -657,9 +665,9 @@ void init(const char* bcache_dir) {
     }
 
     {
-      const env_var_t env("BUILDCACHE_S3_V2_SIGNATURE");
+      const env_var_t env("BUILDCACHE_S3_SIGNATURE_VERSION");
       if (env) {
-        s_s3_v2_signature = env.as_bool();
+        s_s3_signature_version = static_cast<int32_t>(env.as_int64());
       }
     }
 
@@ -796,8 +804,8 @@ const std::string& s3_secret() {
   return s_s3_secret;
 }
 
-bool s3_v2_signature() {
-  return s_s3_v2_signature;
+int32_t s3_signature_version() {
+  return s_s3_signature_version;
 }
 
 bool terminate_on_miss() {
