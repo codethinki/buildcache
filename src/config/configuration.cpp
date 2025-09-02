@@ -77,6 +77,7 @@ bool s_remote_locks;
 std::string s_remote;
 std::string s_s3_access;
 std::string s_s3_secret;
+bool s_s3_v2_signature;
 bool s_terminate_on_miss;
 
 std::string to_lower(const std::string& str) {
@@ -162,6 +163,7 @@ void set_defaults() noexcept {
   s_remote = std::string();
   s_s3_access = std::string();
   s_s3_secret = std::string();
+  s_s3_v2_signature = false;
   s_terminate_on_miss = false;
 }
 
@@ -632,6 +634,12 @@ void init(const char* bcache_dir) {
       const env_var_t env("BUILDCACHE_S3_ACCESS");
       if (env) {
         s_s3_access = env.as_string();
+      } else {
+        // Fallback to standard AWS environment variable
+        const env_var_t aws_env("AWS_ACCESS_KEY_ID");
+        if (aws_env) {
+          s_s3_access = aws_env.as_string();
+        }
       }
     }
 
@@ -639,6 +647,19 @@ void init(const char* bcache_dir) {
       const env_var_t env("BUILDCACHE_S3_SECRET");
       if (env) {
         s_s3_secret = env.as_string();
+      } else {
+        // Fallback to standard AWS environment variable
+        const env_var_t aws_env("AWS_SECRET_ACCESS_KEY");
+        if (aws_env) {
+          s_s3_secret = aws_env.as_string();
+        }
+      }
+    }
+
+    {
+      const env_var_t env("BUILDCACHE_S3_V2_SIGNATURE");
+      if (env) {
+        s_s3_v2_signature = env.as_bool();
       }
     }
 
@@ -773,6 +794,10 @@ const std::string& s3_access() {
 
 const std::string& s3_secret() {
   return s_s3_secret;
+}
+
+bool s3_v2_signature() {
+  return s_s3_v2_signature;
 }
 
 bool terminate_on_miss() {

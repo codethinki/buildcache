@@ -142,8 +142,13 @@ std::string http_cache_provider_t::get_path() const {
   return m_path;
 }
 
+std::string http_cache_provider_t::get_host() const {
+  return m_host;
+}
+
 std::vector<std::string> http_cache_provider_t::get_header(const std::string& /* method */,
-                                                           const std::string& /* key */) const {
+                                                           const std::string& /* key */,
+                                                           const std::string& /* payload */) const {
   const std::string content_type = "application/octet-stream";
   return {"Content-Type: " + content_type};
 }
@@ -189,7 +194,7 @@ void http_cache_provider_t::set_data(const std::string& key, const std::string& 
 
   // Gather information for this request.
   const std::string method = "PUT";
-  auto http_header = get_header(method, key);
+  auto http_header = get_header(method, key, data);
 
   // Perform the HTTP request.
   const auto url = get_object_url(key);

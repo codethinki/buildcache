@@ -20,6 +20,7 @@
 #include <base/hmac.hpp>
 
 #ifdef HAS_OPENSSL
+#include <openssl/evp.h>
 #include <openssl/hmac.h>
 #elif defined(__APPLE__) && defined(__MACH__)
 #include <CommonCrypto/CommonHMAC.h>
@@ -343,6 +344,187 @@ std::string sha1_hmac(const std::string& key, const std::string& data) {
 #endif
 
   return to_string(digest);
+}
+
+std::string sha256_hash(const std::string& data) {
+#ifdef HAS_OPENSSL
+  unsigned char digest[32];
+  EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+  if (ctx == nullptr) {
+    throw std::runtime_error("Failed to create EVP_MD_CTX");
+  }
+
+  if (EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) != 1 ||
+      EVP_DigestUpdate(ctx, data.data(), data.size()) != 1 ||
+      EVP_DigestFinal_ex(ctx, digest, nullptr) != 1) {
+    EVP_MD_CTX_free(ctx);
+    throw std::runtime_error("SHA256 computation failed");
+  }
+
+  EVP_MD_CTX_free(ctx);
+  return std::string(reinterpret_cast<const char*>(digest), 32);
+#elif defined(HAS_APPLE_CRYPTO)
+  unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256(data.data(), static_cast<CC_LONG>(data.size()), digest);
+  return std::string(reinterpret_cast<const char*>(digest), CC_SHA256_DIGEST_LENGTH);
+#elif defined(HAS_WIN32_CRYPTO)
+  // Windows CNG implementation for SHA256
+  HCRYPTPROV crypt_prov = 0;
+  HCRYPTHASH crypt_hash = 0;
+
+  if (!CryptAcquireContext(&crypt_prov, nullptr, nullptr, PROV_RSA_AES, CRYPT_VERIFYCONTEXT)) {
+    throw std::runtime_error("Unable to acquire crypto context for SHA256");
+  }
+
+  try {
+    if (CryptCreateHash(crypt_prov, CALG_SHA_256, 0, 0, &crypt_hash) == 0) {
+      throw std::runtime_error("Unable to create SHA256 hash object");
+    }
+
+    if (CryptHashData(crypt_hash,
+                      reinterpret_cast<const BYTE*>(data.data()),
+                      static_cast<DWORD>(data.size()),
+                      0) == 0) {
+      throw std::runtime_error("Unable to hash SHA256 data");
+    }
+
+    DWORD hash_len = 32;
+    unsigned char digest[32];
+    if (CryptGetHashParam(crypt_hash, HP_HASHVAL, digest, &hash_len, 0) == 0) {
+      throw std::runtime_error("Unable to retrieve SHA256 hash");
+    }
+
+    CryptDestroyHash(crypt_hash);
+    CryptReleaseContext(crypt_prov, 0);
+
+    return std::string(reinterpret_cast<const char*>(digest), 32);
+  } catch (...) {
+    if (crypt_hash != 0) {
+      CryptDestroyHash(crypt_hash);
+    }
+    CryptReleaseContext(crypt_prov, 0);
+    throw;
+  }
+#else
+  throw std::runtime_error("SHA256 not available without crypto library");
+#endif
+}
+
+std::string sha256_hmac(const std::string& key, const std::string& data) {
+#ifdef HAS_OPENSSL
+  unsigned char digest[32];
+  unsigned int digest_len;
+
+  const unsigned char* result = HMAC(EVP_sha256(),
+                                     key.data(),
+                                     static_cast<int>(key.size()),
+                                     reinterpret_cast<const unsigned char*>(data.data()),
+                                     data.size(),
+                                     digest,
+                                     &digest_len);
+
+  if (result == nullptr) {
+    throw std::runtime_error("HMAC-SHA256 computation failed");
+  }
+
+  return std::string(reinterpret_cast<const char*>(digest), digest_len);
+#elif defined(HAS_APPLE_CRYPTO)
+  unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+  CCHmac(kCCHmacAlgSHA256, key.data(), key.size(), data.data(), data.size(), digest);
+  return std::string(reinterpret_cast<const char*>(digest), CC_SHA256_DIGEST_LENGTH);
+#elif defined(HAS_WIN32_CRYPTO)
+  // Windows implementation for HMAC-SHA256
+  HCRYPTPROV crypt_prov = 0;
+  HCRYPTKEY crypt_key = 0;
+  HCRYPTHASH crypt_hash = 0;
+
+  if (!CryptAcquireContext(&crypt_prov, nullptr, nullptr, PROV_RSA_AES, CRYPT_VERIFYCONTEXT)) {
+    throw std::runtime_error("Unable to acquire crypto context for HMAC-SHA256");
+  }
+
+  try {
+    // Import the key as a plain text key blob
+    using plain_text_key_blob_t = struct {
+      BLOBHEADER hdr;
+      DWORD key_length;
+    };
+
+    std::vector<BYTE> key_blob(sizeof(plain_text_key_blob_t) + key.size());
+    auto* kb = reinterpret_cast<plain_text_key_blob_t*>(key_blob.data());
+    std::memset(kb, 0, sizeof(plain_text_key_blob_t));
+    kb->hdr.aiKeyAlg = CALG_RC2;
+    kb->hdr.bType = PLAINTEXTKEYBLOB;
+    kb->hdr.bVersion = CUR_BLOB_VERSION;
+    kb->hdr.reserved = 0;
+    kb->key_length = static_cast<DWORD>(key.size());
+    std::memcpy(&key_blob[sizeof(plain_text_key_blob_t)], key.data(), key.size());
+
+    if (CryptImportKey(crypt_prov,
+                       key_blob.data(),
+                       static_cast<DWORD>(key_blob.size()),
+                       0,
+                       CRYPT_IPSEC_HMAC_KEY,
+                       &crypt_key) == 0) {
+      throw std::runtime_error("Unable to import HMAC key");
+    }
+
+    if (CryptCreateHash(crypt_prov, CALG_HMAC, crypt_key, 0, &crypt_hash) == 0) {
+      throw std::runtime_error("Unable to create HMAC hash object");
+    }
+
+    HMAC_INFO hmac_info;
+    ZeroMemory(&hmac_info, sizeof(hmac_info));
+    hmac_info.HashAlgid = CALG_SHA_256;
+    if (CryptSetHashParam(crypt_hash, HP_HMAC_INFO, reinterpret_cast<const BYTE*>(&hmac_info), 0) ==
+        0) {
+      throw std::runtime_error("Unable to set HMAC-SHA256 parameters");
+    }
+
+    if (CryptHashData(crypt_hash,
+                      reinterpret_cast<const BYTE*>(data.data()),
+                      static_cast<DWORD>(data.size()),
+                      0) == 0) {
+      throw std::runtime_error("Unable to hash HMAC-SHA256 data");
+    }
+
+    DWORD hash_len = 32;
+    unsigned char digest[32];
+    if (CryptGetHashParam(crypt_hash, HP_HASHVAL, digest, &hash_len, 0) == 0) {
+      throw std::runtime_error("Unable to retrieve HMAC-SHA256 hash");
+    }
+
+    CryptDestroyHash(crypt_hash);
+    CryptDestroyKey(crypt_key);
+    CryptReleaseContext(crypt_prov, 0);
+
+    return std::string(reinterpret_cast<const char*>(digest), hash_len);
+  } catch (...) {
+    if (crypt_hash != 0) {
+      CryptDestroyHash(crypt_hash);
+    }
+    if (crypt_key != 0) {
+      CryptDestroyKey(crypt_key);
+    }
+    CryptReleaseContext(crypt_prov, 0);
+    throw;
+  }
+#else
+  // Custom HMAC implementation for SHA256 would be quite complex
+  throw std::runtime_error("HMAC-SHA256 not available without crypto library");
+#endif
+}
+
+std::string to_hex_string(const std::string& data) {
+  static const char hex_chars[] = "0123456789abcdef";
+  std::string result;
+  result.reserve(data.size() * 2);
+
+  for (unsigned char c : data) {
+    result.push_back(hex_chars[c >> 4]);
+    result.push_back(hex_chars[c & 0x0f]);
+  }
+
+  return result;
 }
 
 }  // namespace bcache

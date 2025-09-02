@@ -32,6 +32,16 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 enable_testing()
 include(cmake/buildcache_add_test.cmake)
 
+# Find OpenSSL for crypto functions (optional)
+if(NOT DISABLE_SSL)
+  find_package(OpenSSL)
+  if(OPENSSL_FOUND)
+    message(STATUS "Found OpenSSL: ${OPENSSL_VERSION}")
+  else()
+    message(STATUS "OpenSSL not found, using platform-specific crypto")
+  endif()
+endif()
+
 # Hack for detecting MinGW in cross compilations that just set the CC and CXX environment variables
 # to point to mingw compilers.
 if("${CMAKE_CXX_COMPILER}" MATCHES "mingw")

@@ -30,6 +30,22 @@ namespace bcache {
 /// @returns the digest as a binary string (20 bytes long).
 std::string sha1_hmac(const std::string& key, const std::string& data);
 
+/// @brief Generate the SHA256 hash for a string.
+/// @param data The data to hash.
+/// @returns the digest as a binary string (32 bytes long).
+std::string sha256_hash(const std::string& data);
+
+/// @brief Generate the SHA256 HMAC hash for a string.
+/// @param key The secret key.
+/// @param data The data to hash.
+/// @returns the digest as a binary string (32 bytes long).
+std::string sha256_hmac(const std::string& key, const std::string& data);
+
+/// @brief Convert binary data to hexadecimal string.
+/// @param data The binary data.
+/// @returns the hexadecimal representation.
+std::string to_hex_string(const std::string& data);
+
 }  // namespace bcache
 
 #endif  // BUILDCACHE_HMAC_HPP_

@@ -35,8 +35,9 @@ The following options control the behavior of BuildCache:
 | `BUILDCACHE_REDIS_PASSWORD` | `redis_password` | Redis auth password (username optional) | None |
 | `BUILDCACHE_REMOTE` | `remote` | Address of remote cache server (`protocol://host:port/path`, where `protocol` can be `http`, `redis` or `s3`, and `port` and `path` are optional) | None |
 | `BUILDCACHE_REMOTE_LOCKS` | `remote_locks` | Use a (potentially slower) file locking mechanism that is safe if the local cache is on a fileshare | false |
-| `BUILDCACHE_S3_ACCESS` | `s3_access` | S3 access key | None |
-| `BUILDCACHE_S3_SECRET` | `s3_secret` | S3 secret key | None |
+| `BUILDCACHE_S3_ACCESS` | `s3_access` | S3 access key (will fallback to AWS_ACCESS_KEY_ID) | None |
+| `BUILDCACHE_S3_SECRET` | `s3_secret` | S3 secret key (will fallback to AWS_SECRET_ACCESS_KEY) | None |
+| `BUILDCACHE_S3_V2_SIGNATURE` | - | Use legacy S3 v2 signature instead of v4 | false |
 | `BUILDCACHE_TERMINATE_ON_MISS` | `terminate_on_miss` | Stop building if not found entry in a cache | false |
 
 Note: Currently, only the TI C6x back end supports the `cache_link_commands`
@@ -191,3 +192,64 @@ But in case of a shared remote cache, this might affect other caching tools and 
 might not even be able to zap the remote cache. Creating a text file with a simple
 versioning number and adding that to the `BUILDCACHE_HASH_EXTRA_FILES` will then
 effectively abandon the previous cache output.
+
+## S3 Authentication
+
+BuildCache supports AWS S3 authentication with both v2 and v4 signature methods:
+
+### Signature Version 4 (Default - Recommended)
+
+AWS Signature Version 4 is the modern, secure authentication method and is used by default.
+
+#### Configuration:
+The AWS region is automatically detected from the S3 endpoint URL specified in `BUILDCACHE_REMOTE`:
+
+```bash
+# Examples of region auto-detection:
+export BUILDCACHE_REMOTE="s3://my-bucket.s3.eu-west-1.amazonaws.com"      # → eu-west-1
+export BUILDCACHE_REMOTE="s3://s3.us-west-2.amazonaws.com/my-bucket"      # → us-west-2
+export BUILDCACHE_REMOTE="s3://s3-ap-southeast-1.amazonaws.com/bucket"    # → ap-southeast-1
+export BUILDCACHE_REMOTE="s3://my-bucket.s3.amazonaws.com"                # → us-east-1 (default)
+export BUILDCACHE_REMOTE="s3://localhost:9000/bucket"                     # → us-east-1 (non-AWS)
+```
+
+### Signature Version 2 (Legacy)
+
+For compatibility with older S3-compatible services or specific requirements, you can enable v2 signatures:
+
+```bash
+export BUILDCACHE_S3_V2_SIGNATURE=true
+```
+
+### Credentials
+
+BuildCache supports both specific and standard AWS credential formats:
+
+#### Option 1: BuildCache-specific credentials
+```bash
+export BUILDCACHE_S3_ACCESS="your_access_key"
+export BUILDCACHE_S3_SECRET="your_secret_key"
+```
+
+#### Option 2: Standard AWS credentials (automatic fallback)
+```bash
+export AWS_ACCESS_KEY_ID="your_access_key"
+export AWS_SECRET_ACCESS_KEY="your_secret_key"
+```
+
+If both are set, BuildCache-specific credentials take priority.
+
+### Complete Example
+
+```bash
+# Modern setup with v4 signature (recommended)
+export AWS_ACCESS_KEY_ID="AKIAIOSFODNN7EXAMPLE"
+export AWS_SECRET_ACCESS_KEY="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+export BUILDCACHE_REMOTE="s3://my-build-cache.s3.eu-central-1.amazonaws.com"
+
+# Legacy setup with v2 signature
+export BUILDCACHE_S3_ACCESS="AKIAIOSFODNN7EXAMPLE"
+export BUILDCACHE_S3_SECRET="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+export BUILDCACHE_S3_V2_SIGNATURE=true
+export BUILDCACHE_REMOTE="s3://my-build-cache.s3.amazonaws.com"
+```
