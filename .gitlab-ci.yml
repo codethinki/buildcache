@@ -28,6 +28,7 @@ stages:
     - |
       DEBIAN_FRONTEND=noninteractive apt-get install -y \
           build-essential \
+          libssl-dev \
           clang-format \
           clang-tidy \
           cmake \
@@ -38,7 +39,7 @@ stages:
     # Prepare build.
     - mkdir -p build
     - cd build
-    - cmake -S ../src -B . -DCMAKE_BUILD_TYPE=Release -G Ninja -DDISABLE_SSL=on
+    - cmake -S ../src -B . -DCMAKE_BUILD_TYPE=Release -G Ninja
 
     # Build.
     - cmake --build .

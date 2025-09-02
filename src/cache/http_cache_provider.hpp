@@ -46,13 +46,19 @@ protected:
   /// @returns the path of the destination.
   std::string get_path() const;
 
+  /// @brief Get the host of the destination URL.
+  /// @returns the host of the destination.
+  std::string get_host() const;
+
 private:
   /// @brief Get the headers for the HTTP request.
   /// @param method The HTTP method.
   /// @param key The full name of the object.
+  /// @param payload The request payload (for calculating content hash in v4).
   /// @returns a list of headers.
   virtual std::vector<std::string> get_header(const std::string& method,
-                                              const std::string& key) const;
+                                              const std::string& key,
+                                              const std::string& payload = "") const;
 
   /// @brief Disconnect (usually as a result of an error).
   void disconnect();

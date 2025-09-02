@@ -30,13 +30,51 @@ public:
   bool connect(const std::string& host_description) override;
 
 private:
-  /// @brief Sign a string (to create an AWS authorization string).
+  /// @brief Sign a string (to create an AWS authorization string) using v2 signature.
   /// @param str The string to sign.
   /// @returns the signature of the string.
   std::string sign_string(const std::string& str) const;
 
+  /// @brief Sign a string using AWS v4 signature.
+  /// @param method The HTTP method.
+  /// @param key The S3 key.
+  /// @param date_iso The date in ISO format.
+  /// @param region The AWS region.
+  /// @param payload_hash The SHA256 hash of the payload.
+  /// @returns the authorization header value.
+  std::string sign_string_v4(const std::string& method,
+                             const std::string& key,
+                             const std::string& date_iso,
+                             const std::string& region,
+                             const std::string& payload_hash) const;
+
+  /// @brief Create canonical request for AWS v4 signature.
+  std::string create_canonical_request(const std::string& method,
+                                       const std::string& key,
+                                       const std::string& date_iso,
+                                       const std::string& payload_hash) const;
+
+  /// @brief Create string to sign for AWS v4 signature.
+  std::string create_string_to_sign(const std::string& canonical_request,
+                                    const std::string& date_iso,
+                                    const std::string& region) const;
+
+  /// @brief Derive signing key for AWS v4 signature.
+  std::string derive_signing_key(const std::string& date_stamp, const std::string& region) const;
+
+  /// @brief Get date in ISO format for v4 signature.
+  std::string get_date_iso() const;
+
+  /// @brief Get date stamp for v4 signature.
+  std::string get_date_stamp() const;
+
+  /// @brief Extract AWS region from hostname.
+  /// @returns the AWS region or "us-east-1" as default.
+  std::string extract_region_from_host() const;
+
   std::vector<std::string> get_header(const std::string& method,
-                                      const std::string& key) const override;
+                                      const std::string& key,
+                                      const std::string& payload = "") const override;
 
   std::string m_access;
   std::string m_secret;
