@@ -20,6 +20,7 @@
 #include <base/hmac.hpp>
 
 #include <base/sha1.hpp>
+#include <base/sha256.hpp>
 
 #ifdef HAS_OPENSSL
 #include <openssl/evp.h>
@@ -54,27 +55,51 @@ namespace bcache {
 
 namespace {
 #ifdef USE_CUSTOM_HMAC
-std::array<uint8_t, 64> prepare_hmac_sha1_key(const std::string& key) {
-  std::array<uint8_t, 64> key_pad;
-  if (key.size() > 64U) {
-    // Keys longer than 64 characters are shortened by hashing them.
-    const auto hash = sha1(reinterpret_cast<const uint8_t*>(key.data()), key.size());
-    std::memcpy(key_pad.data(), hash.data(), hash.size());
-    std::memset(&key_pad[hash.size()], 0, 64 - hash.size());
-  } else {
-    // Keys shorter than 64 characters are padded with zeros on the right.
-    std::memcpy(key_pad.data(), key.data(), key.size());
-    if (key.size() < 64) {
-      std::memset(&key_pad[key.size()], 0, 64 - key.size());
-    }
+template <int N>
+std::array<uint8_t, N> pad_hmac_key(const std::string& key) {
+  std::array<uint8_t, N> key_pad;
+  std::memcpy(key_pad.data(), key.data(), key.size());
+  if (key.size() < static_cast<std::string::size_type>(N)) {
+    std::memset(&key_pad[key.size()], 0, N - key.size());
   }
   return key_pad;
 }
+
+std::array<uint8_t, 64> prepare_hmac_sha1_key(const std::string& key) {
+  constexpr size_t N = 64U;
+  if (key.size() > N) {
+    // Keys longer than 64 characters are shortened by hashing them.
+    std::array<uint8_t, N> key_pad;
+    const auto hash = sha1(reinterpret_cast<const uint8_t*>(key.data()), key.size());
+    std::memcpy(key_pad.data(), hash.data(), hash.size());
+    std::memset(&key_pad[hash.size()], 0, N - hash.size());
+    return key_pad;
+  }
+
+  // Keys shorter than N characters are padded with zeros on the right.
+  return pad_hmac_key<N>(key);
+}
+
+std::array<uint8_t, 64> prepare_hmac_sha256_key(const std::string& key) {
+  constexpr size_t N = 64U;
+  if (key.size() > N) {
+    // Keys longer than 64 characters are shortened by hashing them.
+    std::array<uint8_t, N> key_pad;
+    const auto hash = sha256(reinterpret_cast<const uint8_t*>(key.data()), key.size());
+    std::memcpy(key_pad.data(), hash.data(), hash.size());
+    std::memset(&key_pad[hash.size()], 0, N - hash.size());
+    return key_pad;
+  }
+
+  // Keys shorter than N characters are padded with zeros on the right.
+  return pad_hmac_key<N>(key);
+}
 #endif  // USE_CUSTOM_HMAC
 
-std::string to_string(const sha1_hash_t& hash) {
+template <typename HASH_T>
+std::string to_string(const HASH_T& hash) {
   std::string result;
-  result.reserve(SHA1_BYTES);
+  result.reserve(hash.size());
   for (const auto& e : hash) {
     result += static_cast<char>(e);
   }
@@ -277,7 +302,8 @@ std::string sha256_hash(const std::string& data) {
     throw;
   }
 #else
-  throw std::runtime_error("SHA256 not available without crypto library");
+  sha256_hash_t digest = sha256(reinterpret_cast<const uint8_t*>(data.data()), data.size());
+  return std::string(reinterpret_cast<const char*>(digest.data()), digest.size());
 #endif
 }
 
@@ -380,8 +406,43 @@ std::string sha256_hmac(const std::string& key, const std::string& data) {
     throw;
   }
 #else
-  // Custom HMAC implementation for SHA256 would be quite complex
-  throw std::runtime_error("HMAC-SHA256 not available without crypto library");
+  // Based on pseudocode from Wikipedia: https://en.wikipedia.org/wiki/HMAC#Implementation
+
+  // Prepare the key (make it exactly 64 characters long).
+  const auto key_pad = prepare_hmac_sha256_key(key);
+
+  // Inner and outer keys, padded.
+  std::array<uint8_t, 64> inner_key_pad;
+  std::array<uint8_t, 64> outer_key_pad;
+  for (int i = 0; i < 64; ++i) {
+    inner_key_pad[i] = key_pad[i] ^ 0x36U;
+    outer_key_pad[i] = key_pad[i] ^ 0x5CU;
+  }
+
+  // Inner hash.
+  sha256_hash_t inner_hash;
+  {
+    // Concatenate inner_key_pad + data.
+    std::vector<uint8_t> msg(inner_key_pad.size() + data.size());
+    std::memcpy(msg.data(), inner_key_pad.data(), inner_key_pad.size());
+    if (!data.empty()) {
+      std::memcpy(&msg[inner_key_pad.size()], data.data(), data.size());
+    }
+
+    // Calculate the inner hash.
+    inner_hash = sha256(msg.data(), msg.size());
+  }
+
+  // Outer hash (i.e. the result)
+  {
+    // Concatenate outer_key_pad + inner_hash.
+    std::vector<uint8_t> msg(outer_key_pad.size() + inner_hash.size());
+    std::memcpy(msg.data(), outer_key_pad.data(), outer_key_pad.size());
+    std::memcpy(&msg[outer_key_pad.size()], inner_hash.data(), inner_hash.size());
+
+    // Calculate the outer hash.
+    return to_string(sha256(msg.data(), msg.size()));
+  }
 #endif
 }
 
