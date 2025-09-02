@@ -37,7 +37,7 @@ The following options control the behavior of BuildCache:
 | `BUILDCACHE_REMOTE_LOCKS` | `remote_locks` | Use a (potentially slower) file locking mechanism that is safe if the local cache is on a fileshare | false |
 | `BUILDCACHE_S3_ACCESS` | `s3_access` | S3 access key (will fallback to AWS_ACCESS_KEY_ID) | None |
 | `BUILDCACHE_S3_SECRET` | `s3_secret` | S3 secret key (will fallback to AWS_SECRET_ACCESS_KEY) | None |
-| `BUILDCACHE_S3_V2_SIGNATURE` | - | Use legacy S3 v2 signature instead of v4 | false |
+| `BUILDCACHE_S3_SIGNATURE_VERSION` | `s3_signature_version` | Use S3 signature version v2 (2) or v4 (4) | 4 |
 | `BUILDCACHE_TERMINATE_ON_MISS` | `terminate_on_miss` | Stop building if not found entry in a cache | false |
 
 Note: Currently, only the TI C6x back end supports the `cache_link_commands`
@@ -218,7 +218,7 @@ export BUILDCACHE_REMOTE="s3://localhost:9000/bucket"                     # → 
 For compatibility with older S3-compatible services or specific requirements, you can enable v2 signatures:
 
 ```bash
-export BUILDCACHE_S3_V2_SIGNATURE=true
+export BUILDCACHE_S3_SIGNATURE_VERSION=2
 ```
 
 ### Credentials
@@ -250,6 +250,6 @@ export BUILDCACHE_REMOTE="s3://my-build-cache.s3.eu-central-1.amazonaws.com"
 # Legacy setup with v2 signature
 export BUILDCACHE_S3_ACCESS="AKIAIOSFODNN7EXAMPLE"
 export BUILDCACHE_S3_SECRET="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-export BUILDCACHE_S3_V2_SIGNATURE=true
+export BUILDCACHE_S3_SIGNATURE_VERSION=2
 export BUILDCACHE_REMOTE="s3://my-build-cache.s3.amazonaws.com"
 ```

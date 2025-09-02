@@ -80,3 +80,40 @@ TEST_CASE("sha1_hmac() produces expected results") {
     CHECK_EQ(result, "b5442dce0788560bdc2548180868e5cb3c76ecea");
   }
 }
+
+TEST_CASE("sha256_hmac() produces expected results") {
+  SUBCASE("Case 1 - hello world") {
+    const std::string key = "012345678";
+    const std::string data = "hello world";
+    const auto result = to_hex(sha256_hmac(key, data));
+    CHECK_EQ(result, "8b4c3e07ad887a8a81d080ced7a3bb27dba6535f28fd5ef1452a40a6e9668042");
+  }
+
+  SUBCASE("Case 2 - The quick brown fox") {
+    const std::string key = "reb6780rewbo214";
+    const std::string data = "The quick brown fox jumps over the lazy dog! {0/1/2/3/4/5/6/7/8/9}";
+    const auto result = to_hex(sha256_hmac(key, data));
+    CHECK_EQ(result, "46ff506e834afc13072e792020c9eb86e5aa635414e95395bdb68f1c34e67ad2");
+  }
+
+  SUBCASE("Case 3 - Empty data") {
+    const std::string key = "abcdefghijklmnopqrstuvwxyz";
+    const std::string data;
+    const auto result = to_hex(sha256_hmac(key, data));
+    CHECK_EQ(result, "5f86d3d02c00472268b49fd31c42564c6e3476bdecf6b2e4c2939cfc78e16335");
+  }
+
+  SUBCASE("Case 4 - Key length == 64 chars") {
+    const std::string key = "0123456789012345678901234567890123456789012345678901234567890123";
+    const std::string data = "This is a string";
+    const auto result = to_hex(sha256_hmac(key, data));
+    CHECK_EQ(result, "7f0a6f642b38c6b0ea64f46146ac8a33a33bcf8eb4232b7e432d09ea365ae434");
+  }
+
+  SUBCASE("Case 5 - Key length > 64 chars") {
+    const std::string key = "0123456789012345678901234567890123456789012345678901234567890123abcd";
+    const std::string data = "This is a string";
+    const auto result = to_hex(sha256_hmac(key, data));
+    CHECK_EQ(result, "8ee83928778ec21a7c57e21d89839d1c4e394d541ba5c58a725ccd9c3832991d");
+  }
+}

@@ -145,8 +145,8 @@ const std::string& s3_access();
 /// @returns the S3 secret key for the remote cache.
 const std::string& s3_secret();
 
-/// @returns true if S3 v2 signature should be used instead of v4.
-bool s3_v2_signature();
+/// @returns the S3 signature version (2 or 4).
+int32_t s3_signature_version();
 
 /// @returns true if a "terminate on a miss" mode is enabled.
 bool terminate_on_miss();

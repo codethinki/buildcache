@@ -73,9 +73,8 @@ bool s3_cache_provider_t::connect(const std::string& host_description) {
 std::vector<std::string> s3_cache_provider_t::get_header(const std::string& method,
                                                          const std::string& key,
                                                          const std::string& payload) const {
-  // Check if we should use v2 signature (legacy mode)
-  if (config::s3_v2_signature()) {
-    // Use v2 signature (existing implementation)
+  if (config::s3_signature_version() == 2) {
+    // Use v2 signature (legacy).
     const std::string date_formatted = get_date_rfc2616_gmt();
     const std::string relative_path = get_path() + "/" + key;
     const std::string content_type = "application/octet-stream";
@@ -90,16 +89,21 @@ std::vector<std::string> s3_cache_provider_t::get_header(const std::string& meth
             "Authorization: AWS " + m_access + ":" + signature};
   }
 
-  // Use v4 signature (default)
-  const std::string date_iso = get_date_iso();
-  const std::string region = extract_region_from_host();
-  const std::string payload_hash = to_hex_string(sha256_hash(payload));
-  const auto authorization = sign_string_v4(method, key, date_iso, region, payload_hash);
+  if (config::s3_signature_version() == 4) {
+    // Use v4 signature.
+    const std::string date_iso = get_date_iso();
+    const std::string region = extract_region_from_host();
+    const std::string payload_hash = to_hex_string(sha256_hash(payload));
+    const auto authorization = sign_string_v4(method, key, date_iso, region, payload_hash);
 
-  return {"x-amz-date: " + date_iso,
-          "x-amz-content-sha256: " + payload_hash,
-          "Content-Type: application/octet-stream",
-          "Authorization: " + authorization};
+    return {"x-amz-date: " + date_iso,
+            "x-amz-content-sha256: " + payload_hash,
+            "Content-Type: application/octet-stream",
+            "Authorization: " + authorization};
+  }
+
+  // The user has misconfigured the signature version.
+  throw std::runtime_error("unsupported S3 signature version");
 }
 
 std::string s3_cache_provider_t::sign_string(const std::string& str) const {

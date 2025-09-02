@@ -24,14 +24,18 @@ set(BASE_SRC
   debug_utils.hpp
   env_utils.cpp
   env_utils.hpp
+  file_lock.cpp
+  file_lock.hpp
   file_utils.cpp
   file_utils.hpp
   hasher.cpp
   hasher.hpp
   hmac.cpp
   hmac.hpp
-  file_lock.cpp
-  file_lock.hpp
+  sha1.cpp
+  sha1.hpp
+  sha256.cpp
+  sha256.hpp
   serializer_utils.cpp
   serializer_utils.hpp
   string_list.hpp
@@ -69,6 +73,14 @@ buildcache_add_test(NAME hasher_test
 
 buildcache_add_test(NAME hmac_test
                     SOURCES hmac_test.cpp
+                    LIBRARIES base)
+
+buildcache_add_test(NAME sha1_test
+                    SOURCES sha1_test.cpp
+                    LIBRARIES base)
+
+buildcache_add_test(NAME sha256_test
+                    SOURCES sha256_test.cpp
                     LIBRARIES base)
 
 buildcache_add_test(NAME string_list_test
