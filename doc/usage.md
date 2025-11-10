@@ -10,24 +10,31 @@ $ buildcache g++ -c -O2 hello.cpp -o hello.o
 ## Using with CMake
 
 A convenient solution for bigger CMake-based projects is to use the
-`RULE_LAUNCH_COMPILE` property to use BuildCache for all compilation commands,
+`CMAKE_<LANG>_COMPILER_LAUNCHER` property to use BuildCache for all compilation commands,
 like so:
 
 ```cmake
 find_program(buildcache_program buildcache)
 if(buildcache_program)
-  set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE "${buildcache_program}")
+  set(CMAKE_C_COMPILER_LAUNCHER "${buildcache_program}")
+  set(CMAKE_CXX_COMPILER_LAUNCHER "${buildcache_program}")
+
+  # If building with MSVC, set the debug information format to Embedded.
+  set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
 endif()
 ```
 
-With CMake 3.4+ it is also possible to specify BuildCache as a
-[compiler launcher](https://cmake.org/cmake/help/latest/variable/CMAKE_LANG_COMPILER_LAUNCHER.html),
-which can be done when invoking CMake as follows:
+For find_program() to work here, it is neccessary that buildcache is available
+on the PATH or that its path is specified in any of the environment variables
+`CMAKE_PREFIX_PATH` or `CMAKE_PROGRAM_PATH` or any of the other search options
+for [find_program](https://cmake.org/cmake/help/latest/command/find_program.html).
+
+The compiler launchers can also be set when configuring CMake as follows:
 
 ```bash
-cmake -DCMAKE_C_COMPILER_LAUNCHER=buildcache    \
-      -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache  \
-      ...                                       \
+cmake -DCMAKE_C_COMPILER_LAUNCHER=/path/to/buildcache    \
+      -DCMAKE_CXX_COMPILER_LAUNCHER=/path/to/buildcache  \
+      ...                                                \
       path/to/source/directory
 ```
 
