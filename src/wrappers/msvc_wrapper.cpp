@@ -224,6 +224,9 @@ std::map<std::string, expected_file_t> msvc_wrapper_t::get_build_files() {
       }
       files["object"] = {drop_leading_colon(arg.substr(3)), true};
       found_object_file = true;
+    } else if (arg_starts_with(arg, "Yc")) {
+      // TODO: Add proper support for precompiled header generation.
+      throw std::runtime_error("Precompiled header generation is not supported.");
     }
   }
   if (!found_object_file) {
