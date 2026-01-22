@@ -76,12 +76,21 @@ bool has_debug_symbols(const string_list_t& args) {
   return false;
 }
 
-bool has_coverage_output(const string_list_t& args) {
+bool has_coverage_gcno_output(const string_list_t& args) {
   const std::set<std::string> coverage_options = {
       "-ftest-coverage", "-fprofile-arcs", "--coverage"};
 
   for (const auto& arg : args) {
     if (coverage_options.find(arg) != coverage_options.end()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool has_clang_coverage_output(const string_list_t& args) {
+  for (const auto& arg : args) {
+    if (arg == "-fprofile-instr-generate") {
       return true;
     }
   }
@@ -119,7 +128,8 @@ string_list_t make_preprocessor_cmd(const string_list_t& args,
   const bool debug_symbols_required =
       has_debug_symbols(args) && (config::accuracy() >= config::cache_accuracy_t::STRICT);
   const bool coverage_symbols_required =
-      has_coverage_output(args) && (config::accuracy() >= config::cache_accuracy_t::DEFAULT);
+      (has_coverage_gcno_output(args) || has_clang_coverage_output(args)) &&
+      (config::accuracy() >= config::cache_accuracy_t::DEFAULT);
   const bool inhibit_line_info = !(debug_symbols_required || coverage_symbols_required);
 
   // Append the required arguments for producing preprocessed output.
@@ -360,7 +370,7 @@ std::map<std::string, expected_file_t> gcc_wrapper_t::get_build_files() {
   if (!found_object_file) {
     throw std::runtime_error("Unable to get the target object file.");
   }
-  if (has_coverage_output(m_args)) {
+  if (has_coverage_gcno_output(m_args)) {
     files["coverage"] = {file::change_extension(files["object"].path(), ".gcno"), true};
   }
   return files;
