@@ -402,7 +402,7 @@ std::string rust_wrapper_t::preprocess_source() {
   }
 
   // Delimit the sources with an arbitrarily chosen set of non-rust legal ascii control characters.
-  return sources.join("\n \f\a\r\r\e \n");
+  return sources.join("\n \f\a\r\re \n");
 }
 
 // Getting the implicit input files requires parsing .d files, which also will contribute
