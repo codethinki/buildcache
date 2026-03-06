@@ -6,8 +6,6 @@ Use [CMake](https://cmake.org/) and your favorite C++ compiler to build the
 BuildCache program:
 
 ```bash
-$ mkdir build
-$ cd build
-$ cmake -DCMAKE_BUILD_TYPE=Release ../src
-$ cmake --build . --config Release
+$ cmake -S src -B build -DCMAKE_BUILD_TYPE=Release
+$ cmake --build build --config Release
 ```
