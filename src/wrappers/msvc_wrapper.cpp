@@ -27,6 +27,7 @@
 
 #include <codecvt>
 #include <cstdlib>
+#include <algorithm>
 #include <fstream>
 #include <locale>
 #include <regex>
@@ -74,6 +75,32 @@ std::string drop_leading_colon(const std::string& s) {
   return s;
 }
 
+std::string get_pch_file(const string_list_t& args) {
+  // /Fp takes highest priority.
+  const auto is_fp_arg = [](const std::string& arg) { return arg_starts_with(arg, "Fp"); };
+  const auto fp = std::find_if(args.begin(), args.end(), is_fp_arg);
+  if (fp != args.end()) {
+    return drop_leading_colon(fp->substr(3));
+  }
+
+  // Next, derive the name from the /Yc argument if one was given.
+  const auto is_yc_arg_with_filename = [](const std::string& arg) {
+    return arg_starts_with(arg, "Yc");
+  };
+  const auto yc = std::find_if(args.begin(), args.end(), is_yc_arg_with_filename);
+  if (yc != args.end() && !drop_leading_colon(yc->substr(3)).empty()) {
+    return file::change_extension(drop_leading_colon(yc->substr(3)), ".pch");
+  }
+
+  // Fall back to the source file's base name + ".pch".
+  const auto src = std::find_if(args.begin(), args.end(), is_source_file);
+  if (src == args.end()) {
+    throw std::runtime_error("Unable to determine precompiled header output file.");
+  }
+
+  return file::change_extension(file::resolve_path(*src), ".pch");
+}
+
 string_list_t make_preprocessor_cmd(const string_list_t& args, bool use_direct_mode) {
   string_list_t preprocess_args;
   std::string source_file;
@@ -91,7 +118,8 @@ string_list_t make_preprocessor_cmd(const string_list_t& args, bool use_direct_m
       continue;
     }
     if (arg_equals(arg, "c") || arg_starts_with(arg, "Fo") || arg_equals(arg, "C") ||
-        arg_equals(arg, "E") || arg_equals(arg, "EP") || arg_equals(arg, "-")) {
+        arg_equals(arg, "E") || arg_equals(arg, "EP") || arg_equals(arg, "-") ||
+        arg_starts_with(arg, "Yc") || arg_starts_with(arg, "Yu") || arg_starts_with(arg, "Fp")) {
       continue;
     }
     if (arg_equals(arg, "Z7") || arg_equals(arg, "Zi") || arg_equals(arg, "ZI")) {
@@ -225,8 +253,7 @@ std::map<std::string, expected_file_t> msvc_wrapper_t::get_build_files() {
       files["object"] = {drop_leading_colon(arg.substr(3)), true};
       found_object_file = true;
     } else if (arg_starts_with(arg, "Yc")) {
-      // TODO: Add proper support for precompiled header generation.
-      throw std::runtime_error("Precompiled header generation is not supported.");
+      files["pch"] = {get_pch_file(m_args), true};
     }
   }
   if (!found_object_file) {
