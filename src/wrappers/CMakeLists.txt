@@ -49,4 +49,4 @@ add_library(wrappers
   ti_c7x_wrapper.cpp
   ti_c7x_wrapper.hpp
   )
-target_link_libraries(wrappers base config sys cache lua)
+target_link_libraries(wrappers base config sys cache cjson lua)

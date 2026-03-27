@@ -26,6 +26,7 @@
 #include <sys/sys_utils.hpp>
 
 extern "C" {
+#include <cjson/cJSON.h>
 #include <lauxlib.h>
 #include <lua.h>
 #include <lualib.h>
@@ -192,6 +193,42 @@ void push(lua_State* state, const file::file_info_t& data) {
   lua_setfield(state, -2, "is_dir");
 }
 
+void push(lua_State* state, const cJSON* item) {
+  assert_state_initialized(state);
+  if ((cJSON_IsNull(item) != 0) || (cJSON_IsInvalid(item) != 0)) {
+    lua_pushnil(state);
+  } else if (cJSON_IsBool(item) != 0) {
+    lua_pushboolean(state, (cJSON_IsTrue(item) != 0) ? 1 : 0);
+  } else if (cJSON_IsNumber(item) != 0) {
+    const auto value = cJSON_GetNumberValue(item);
+    if (value == static_cast<lua_Integer>(value)) {
+      lua_pushinteger(state, static_cast<lua_Integer>(value));
+    } else {
+      lua_pushnumber(state, value);
+    }
+  } else if (cJSON_IsString(item) != 0) {
+    lua_pushstring(state, cJSON_GetStringValue(item));
+  } else if (cJSON_IsArray(item) != 0) {
+    lua_createtable(state, cJSON_GetArraySize(item), 0);
+    lua_Integer index = 1;
+    const cJSON* element = nullptr;
+    cJSON_ArrayForEach(element, item) {
+      push(state, element);
+      lua_rawseti(state, -2, index);
+      ++index;
+    }
+  } else if (cJSON_IsObject(item) != 0) {
+    lua_createtable(state, 0, cJSON_GetArraySize(item));
+    const cJSON* element = nullptr;
+    cJSON_ArrayForEach(element, item) {
+      push(state, element);
+      lua_setfield(state, -2, element->string);
+    }
+  } else {
+    lua_pushnil(state);
+  }
+}
+
 //--------------------------------------------------------------------------------------------------
 // Begin: The Lua side "bcache" library.
 //--------------------------------------------------------------------------------------------------
@@ -275,6 +312,17 @@ int l_log_warning(lua_State* state) {
   return 0;
 }
 
+int l_parse_json(lua_State* state) {
+  const auto json_str = pop_string(state);
+  auto* json = cJSON_ParseWithLength(json_str.c_str(), json_str.size());
+  if (json == nullptr) {
+    return luaL_error(state, "Failed to parse JSON: %s", cJSON_GetErrorPtr());
+  }
+  push(state, json);
+  cJSON_Delete(json);
+  return 1;
+}
+
 int l_resolve_path(lua_State* state) {
   push(state, file::resolve_path(pop_string(state)));
   return 1;
@@ -315,6 +363,7 @@ const luaL_Reg BCACHE_LIB_FUNCS[] = {{"append_path", l_append_path},
                                      {"log_fatal", l_log_fatal},
                                      {"log_info", l_log_info},
                                      {"log_warning", l_log_warning},
+                                     {"parse_json", l_parse_json},
                                      {"resolve_path", l_resolve_path},
                                      {"run", l_run},
                                      {"split_args", l_split_args},

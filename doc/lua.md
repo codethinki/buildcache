@@ -85,6 +85,7 @@ the corresponding C++ function documentation):
 | log_fatal(str) | Print a log message with log level "FATAL" |
 | log_info(str) | Print a log message with log level "INFO" |
 | log_warning(str) | Print a log message with log level "WARNING" |
+| parse_json(str) | Parse a JSON string and return a Lua table/value |
 | run(args) | Run the given command (passed as a list of arguments) |
 | split_args(str) | Construct a list of arguments from a string with a shell-like format |
 
