@@ -198,7 +198,7 @@ void push(lua_State* state, const cJSON* item) {
   if ((cJSON_IsNull(item) != 0) || (cJSON_IsInvalid(item) != 0)) {
     lua_pushnil(state);
   } else if (cJSON_IsBool(item) != 0) {
-    push(state, (cJSON_IsTrue(item) != 0) ? 1 : 0);
+    lua_pushboolean(state, (cJSON_IsTrue(item) != 0) ? 1 : 0);
   } else if (cJSON_IsNumber(item) != 0) {
     const auto value = cJSON_GetNumberValue(item);
     if (value == static_cast<lua_Integer>(value)) {
