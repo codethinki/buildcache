@@ -21,7 +21,9 @@
 
 #include <base/debug_utils.hpp>
 #include <base/env_utils.hpp>
+#include <base/hasher.hpp>
 #include <base/unicode_utils.hpp>
+#include <cache/data_store.hpp>
 #include <config/configuration.hpp>
 #include <sys/sys_utils.hpp>
 
@@ -73,6 +75,77 @@ std::string drop_leading_colon(const std::string& s) {
     return s.substr(1);
   }
   return s;
+}
+
+const std::string PCH_HASH_CACHE_NAME = "msvc_pchhash";
+const time::seconds_t PCH_HASH_CACHE_LIFE_TIME = 300;  // Five minutes.
+
+// Hash a .pch file and return the hash as a hex string (uncached, direct I/O).
+std::string get_pch_hash(const std::string& pch_path) {
+  hasher_t pch_hasher;
+  pch_hasher.update_from_file(pch_path);
+  return pch_hasher.final().as_string();
+}
+
+// Return the content hash of a .pch file, using a metadata-keyed cache (path + size + mtime)
+// to avoid re-hashing large files on every invocation. The cache is shared between concurrent
+// BuildCache processes via the data store, so only the first process pays the full I/O cost.
+// Falls back to direct hashing if the data store is unavailable (same pattern as
+// get_program_id_cached in program_wrapper.cpp).
+std::string get_pch_hash_cached(const std::string& pch_path) {
+  try {
+    const auto file_info = file::get_file_info(pch_path);
+    const auto key_str = file_info.path() + ":" + std::to_string(file_info.size()) + ":" +
+                         std::to_string(file_info.modify_time());
+    hasher_t key_hasher;
+    key_hasher.update(key_str);
+    const auto key = key_hasher.final().as_string();
+
+    data_store_t store(PCH_HASH_CACHE_NAME);
+    const auto item = store.get_item(key);
+    if (item.is_valid()) {
+      debug::log(debug::DEBUG) << "Found cached PCH hash for " << pch_path;
+      return item.value();
+    }
+
+    debug::log(debug::DEBUG) << "PCH hash cache miss for " << pch_path << ", hashing full file";
+    auto pch_hash = get_pch_hash(pch_path);
+    store.store_item(key, pch_hash, PCH_HASH_CACHE_LIFE_TIME);
+    return pch_hash;
+  } catch (std::exception& e) {
+    debug::log(debug::ERROR) << "Unable to get cached PCH hash: " << e.what();
+  }
+
+  return get_pch_hash(pch_path);
+}
+
+// Find the .pch file path for a /Yu (use precompiled header) compilation.
+// Resolution order: /Fp flag, /Yu header name derivation, source file fallback.
+std::string get_yu_pch_path(const string_list_t& args) {
+  // /Fp takes highest priority.
+  const auto is_fp_arg = [](const std::string& arg) { return arg_starts_with(arg, "Fp"); };
+  const auto fp = std::find_if(args.begin(), args.end(), is_fp_arg);
+  if (fp != args.end()) {
+    return drop_leading_colon(fp->substr(3));
+  }
+
+  // Derive from /Yu header name.
+  const auto is_yu_arg = [](const std::string& arg) { return arg_starts_with(arg, "Yu"); };
+  const auto yu = std::find_if(args.begin(), args.end(), is_yu_arg);
+  if (yu != args.end()) {
+    const auto name = drop_leading_colon(yu->substr(3));
+    if (!name.empty()) {
+      return file::change_extension(name, ".pch");
+    }
+  }
+
+  // Fall back to the source file's base name + ".pch".
+  const auto src = std::find_if(args.begin(), args.end(), is_source_file);
+  if (src != args.end()) {
+    return file::change_extension(file::resolve_path(*src), ".pch");
+  }
+
+  return std::string();
 }
 
 std::string get_pch_file(const string_list_t& args) {
@@ -324,6 +397,33 @@ std::map<std::string, std::string> msvc_wrapper_t::get_relevant_env_vars() {
     }
   }
   return env_vars;
+}
+
+std::string msvc_wrapper_t::get_hash_extra_content() {
+  // When using precompiled headers (/Yu), hash the .pch file content into the cache key.
+  // This ensures that cached .obj files are keyed to the specific PCH they were compiled against,
+  // preventing /Z7 type info signature mismatches (LNK4206 linker warnings) when .obj files
+  // from different compilation sessions reference incompatible precompiled type info in StdAfx.obj.
+  //
+  // The .pch content hash is cached in the data store (keyed by path + size + mtime) to avoid
+  // re-hashing large .pch files (often 100-400+ MB) on every source file compilation. The cache
+  // is shared between concurrent BuildCache processes.
+  bool has_yu = false;
+  for (const auto& arg : m_args) {
+    if (arg_starts_with(arg, "Yu")) {
+      has_yu = true;
+      break;
+    }
+  }
+
+  if (has_yu) {
+    const auto pch_path = get_yu_pch_path(m_args);
+    if (!pch_path.empty() && file::file_exists(pch_path)) {
+      return get_pch_hash_cached(pch_path);
+    }
+  }
+
+  return std::string();
 }
 
 string_list_t msvc_wrapper_t::get_input_files() {
