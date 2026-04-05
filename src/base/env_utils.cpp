@@ -38,9 +38,6 @@
 
 #if defined(_WIN32)
 #include <stdlib.h>
-
-// See https://learn.microsoft.com/en-us/cpp/c-runtime-library/environ-wenviron?view=msvc-170.
-extern wchar_t** _wenviron;
 #else
 // See https://pubs.opengroup.org/onlinepubs/9699919799/functions/environ.html for further
 // information (or https://www.gnu.org/software/libc/manual/html_node/Environment-Access.html).
