@@ -420,6 +420,37 @@ void local_cache_t::zero_stats() {
   }
 }
 
+void local_cache_t::zero_wrapper_or_session_stats() {
+  const auto dirs = get_cache_entry_dirs(config::dir());
+  std::set<std::string> visited_dirs;
+
+  auto process_stats = [&visited_dirs](const std::string& dir) {
+    const auto first_level_dir_path = file::get_dir_part(dir);
+    if (visited_dirs.find(first_level_dir_path) != visited_dirs.end()) {
+      return;
+    }
+    visited_dirs.insert(first_level_dir_path);
+    const auto stats_path = file::append_path(first_level_dir_path, STATS_FILE_NAME);
+    cache_stats_t stats;
+    file_lock_t lock{stats_path + FILE_LOCK_SUFFIX,
+                     file_lock_t::to_remote_t(config::remote_locks())};
+    if (!lock.has_lock()) {
+      debug::log(debug::DEBUG) << "Failed to lock stats, skipping";
+      return;
+    }
+    if (stats.from_file(stats_path)) {
+      stats.clear_wrapper_or_session();
+      stats.to_file(stats_path);
+    } else {
+      debug::log(debug::DEBUG) << "Failed to load stats for dir " << first_level_dir_path;
+    }
+  };
+
+  for (const auto& dir : dirs) {
+    process_stats(dir.path());
+  }
+}
+
 void local_cache_t::add_direct(const std::string& direct_hash,
                                const direct_mode_manifest_t& manifest) {
   // Note: This logic is executed without a file lock. It should never corrupt the cache, but in

@@ -24,7 +24,7 @@
 
 #include <cstdint>
 
-#include <map>
+#include <regex>
 #include <string>
 
 namespace bcache {
@@ -150,6 +150,29 @@ int32_t s3_signature_version();
 
 /// @returns true if a "terminate on a miss" mode is enabled.
 bool terminate_on_miss();
+
+/// @brief Initialize the found wrapper name.
+/// @param wrapper_type the name of the wrapper.
+void init_wrapper_name(const std::string& wrapper_name);
+
+/// @returns name of the wrapper used, empty if unnamed.
+const std::string& wrapper_name();
+
+/// @returns true if the current invocation is for a wrapper with a name.
+bool has_wrapper_name();
+
+/// @returns session id for stat partitioning.
+const std::string& session_id();
+
+/// @returns true if the current invocation should partition stats.
+bool has_session_id();
+
+/// @brief Set the stats filter (substring match against wrapper and session names).
+/// @param filter Comma-separated list of filter terms.
+void init_stats_filter(const std::string& filter);
+
+/// @returns the stats filter list (empty means show all).
+const std::regex& stats_filter();
 
 }  // namespace config
 }  // namespace bcache

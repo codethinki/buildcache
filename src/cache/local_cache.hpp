@@ -54,6 +54,9 @@ public:
   /// @brief Clear the cache statistics.
   void zero_stats();
 
+  /// @brief Clear the cache statistics for matching session and/or wrapper.
+  void zero_wrapper_or_session_stats();
+
   /// @brief Add a new direct mode entry to the cache.
   /// @param direct_hash The hash of the direct mode cache entry.
   /// @param manifest The direct mode manifest.
