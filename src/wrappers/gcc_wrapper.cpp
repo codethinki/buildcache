@@ -20,7 +20,9 @@
 #include <wrappers/gcc_wrapper.hpp>
 
 #include <base/debug_utils.hpp>
+#include <base/file_utils.hpp>
 #include <base/hasher.hpp>
+#include <base/string_list.hpp>
 #include <base/unicode_utils.hpp>
 #include <cache/data_store.hpp>
 #include <config/configuration.hpp>
@@ -34,7 +36,7 @@
 namespace bcache {
 namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
-const std::string HASH_VERSION = "3";
+const std::string HASH_VERSION = "4";
 
 bool is_arg_plus_file_name(const std::string& arg) {
   // Is this an argument that is followed by a file path?
@@ -98,8 +100,7 @@ bool has_clang_coverage_output(const string_list_t& args) {
 }
 
 string_list_t make_preprocessor_cmd(const string_list_t& args,
-                                    const std::string& preprocessed_file,
-                                    bool use_direct_mode) {
+                                    const std::string& preprocessed_file) {
   string_list_t preprocess_args;
 
   // Drop arguments that we do not want/need.
@@ -116,7 +117,7 @@ string_list_t make_preprocessor_cmd(const string_list_t& args,
       drop_this_arg = true;
       drop_next_arg = true;
     } else if (starts_with(arg, "-M")) {
-      // This includes -MD, but since we also drop -o it's ok.
+      // We don't want to generate any dependency files when running the preprocessor.
       drop_this_arg = true;
     }
     if (!drop_this_arg) {
@@ -140,10 +141,8 @@ string_list_t make_preprocessor_cmd(const string_list_t& args,
   preprocess_args += std::string("-o");
   preprocess_args += preprocessed_file;
 
-  if (use_direct_mode) {
-    // Add argument for listing include files (used for direct mode).
-    preprocess_args += std::string("-H");  // Supported by gcc, clang and ghc
-  }
+  // Add argument for listing include files (used for direct mode and dependency files).
+  preprocess_args += std::string("-H");  // Supported by gcc, clang and ghc
 
   return preprocess_args;
 }
@@ -244,6 +243,8 @@ string_list_t gcc_wrapper_t::get_include_files(const std::string& std_err) const
   // TODO(m): Is this correct on Windows for instance?
   string_list_t lines(std_err, "\n");
 
+  // TODO(m): Also include implicit includes such as "/usr/include/stdc-predef.h".
+
   // Extract all unique include paths. Include path references in std_err start with one or more
   // periods (.) followed by a single space character, and finally the full path. In the regex we
   // also trim leading and trailing whitespaces from the path, just for good measure.
@@ -265,6 +266,57 @@ string_list_t gcc_wrapper_t::get_include_files(const std::string& std_err) const
     result += include;
   }
   return result;
+}
+
+void gcc_wrapper_t::maybe_generate_dependency_file() const {
+  // Get the paths to input and output files from the command line.
+  std::string srcfile;
+  std::string target;
+  std::string depfile;
+  bool create_depfile = false;
+  bool forced_target = false;
+  for (size_t i = 0U; i < m_args.size(); ++i) {
+    const auto next_idx = i + 1U;
+    if ((m_args[i] == "-M") || (m_args[i] == "-MM") || (m_args[i] == "-MD") ||
+        (m_args[i] == "-MMD")) {
+      // TODO(m): Handle semantic differences between -M and -MD etc.
+      create_depfile = true;
+    } else if ((m_args[i] == "-o") && (next_idx < m_args.size())) {
+      if (!forced_target) {
+        target = m_args[next_idx];
+      }
+      i += 1;
+    } else if ((m_args[i] == "-MF") && (next_idx < m_args.size())) {
+      depfile = m_args[next_idx];
+      i += 1;
+    } else if ((m_args[i] == "-MT") && (next_idx < m_args.size())) {
+      target = m_args[next_idx];
+      forced_target = true;
+      i += 1;
+    } else if ((m_args[i] == "-MQ") && (next_idx < m_args.size())) {
+      // TODO(m): Implement me.
+      throw std::runtime_error("Unsupported flag: -MQ");
+    } else if (is_source_file(m_args[i])) {
+      srcfile = file::resolve_path(m_args[i]);
+    } else if (is_arg_pair(m_args[i]) && (next_idx < m_args.size())) {
+      i += 1;
+    }
+  }
+
+  if (create_depfile) {
+    if (srcfile.empty() || target.empty() || depfile.empty()) {
+      throw std::runtime_error("Unable to create depfile (src=" + srcfile + " obj=" + target +
+                               " dep=" + depfile + ")");
+    }
+
+    string_list_t deps;
+    deps += target + ": " + srcfile;
+    for (const auto& include : m_implicit_input_files) {
+      deps += " " + include;
+    }
+    file::write(deps.join(" \\\n") + "\n", depfile);
+    debug::log(debug::INFO) << "Generated dependency file: " << depfile;
+  }
 }
 
 bool gcc_wrapper_t::can_handle_command() {
@@ -359,11 +411,6 @@ std::map<std::string, expected_file_t> gcc_wrapper_t::get_build_files() {
       }
       files["object"] = {m_args[next_idx], true};
       found_object_file = true;
-    }
-
-    if ((m_args[i] == "-MF") && (next_idx < m_args.size()) && (m_args[next_idx] != "-")) {
-      // We happily accept the last -MF to be the intended one.
-      files["dependency"] = {m_args[next_idx], true};
     }
   }
 
@@ -470,20 +517,22 @@ std::string gcc_wrapper_t::preprocess_source() {
 
   // Run the preprocessor step.
   file::tmp_file_t preprocessed_file(sys::get_local_temp_folder(), ".i");
-  const auto preprocessor_args =
-      make_preprocessor_cmd(m_args, preprocessed_file.path(), m_active_capabilities.direct_mode());
+  const auto preprocessor_args = make_preprocessor_cmd(m_args, preprocessed_file.path());
   auto result = sys::run(preprocessor_args);
   if (result.return_code != 0) {
     throw std::runtime_error("Preprocessing command was unsuccessful.");
   }
 
-  if (m_active_capabilities.direct_mode()) {
-    // Collect all the input files. They are reported in std_err.
-    m_implicit_input_files = get_include_files(result.std_err);
-  }
+  // Collect all the include files. They are reported in std_err.
+  m_implicit_input_files = get_include_files(result.std_err);
 
   // Read and return the preprocessed file.
   return file::read(preprocessed_file.path());
+}
+
+void gcc_wrapper_t::finalize_after_hit() {
+  // At this point we need to generate a dependency file if requested on the command line.
+  maybe_generate_dependency_file();
 }
 
 }  // namespace bcache
