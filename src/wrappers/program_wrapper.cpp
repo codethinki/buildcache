@@ -144,9 +144,8 @@ bool program_wrapper_t::handle_command(int& return_code) {
                                     expected_files,
                                     m_active_capabilities.hard_links(),
                                     m_active_capabilities.create_target_dirs(),
-                                    return_code)) {
-            // TODO(m): We need to populate the program wrapper object with the implicit input files
-            // that the direct mode lookup gave us. Otherwise the depfile generation will not work.
+                                    return_code,
+                                    m_implicit_input_files)) {
             finalize_after_hit();
             return true;
           }

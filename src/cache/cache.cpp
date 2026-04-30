@@ -54,7 +54,8 @@ bool cache_t::lookup_direct(const std::string& direct_hash,
                             const std::map<std::string, expected_file_t>& expected_files,
                             const bool allow_hard_links,
                             const bool create_target_dirs,
-                            int& return_code) noexcept {
+                            int& return_code,
+                            string_list_t& implicit_input_files) noexcept {
   // Note: We don't want to propagate exceptions here, since that would result in a fall-back run of
   // the wrapped program, without adding the result to the cache. Instead we treat cache lookup
   // errors as cache misses, and thus we can re-populate the cache if there is a corrupted cache
@@ -70,8 +71,14 @@ bool cache_t::lookup_direct(const std::string& direct_hash,
       throw std::runtime_error("No matching direct mode entry found");
     }
 
-    // If we got this far we had a positive direct mode cache hit. The manifest contains the
-    // corresponding preprocessor mode cache entry hash.
+    // If we got this far we had a positive direct mode cache hit. Return the implicit input files.
+    implicit_input_files.clear();
+    for (const auto& item : manifest.files_width_hashes()) {
+      const auto& path = item.first;
+      implicit_input_files += path;
+    }
+
+    // Update the stats. The manifest contains the corresponding preprocessor mode cache entry hash.
     hash = manifest.hash();
     debug::log(debug::INFO) << "Direct mode cache hit (" << direct_hash << "): " << hash;
     m_local_cache.update_stats(direct_hash, cache_stats_t::direct_hit());

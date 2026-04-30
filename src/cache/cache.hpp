@@ -43,9 +43,10 @@ public:
   /// @returns true if we had a cache hit, otherwise false.
   bool lookup_direct(const std::string& direct_hash,
                      const std::map<std::string, expected_file_t>& expected_files,
-                     const bool allow_hard_links,
-                     const bool create_target_dirs,
-                     int& return_code) noexcept;
+                     bool allow_hard_links,
+                     bool create_target_dirs,
+                     int& return_code,
+                     string_list_t& implicit_input_files) noexcept;
 
   /// @brief Add a new direct mode entry to the cache.
   /// @param direct_hash The hash of the direct mode cache entry.
@@ -65,8 +66,8 @@ public:
   /// @returns true if we had a cache hit, otherwise false.
   bool lookup(const std::string& hash,
               const std::map<std::string, expected_file_t>& expected_files,
-              const bool allow_hard_links,
-              const bool create_target_dirs,
+              bool allow_hard_links,
+              bool create_target_dirs,
               int& return_code) noexcept;
 
   /// @brief Add a new entry to the cache(s).
@@ -78,19 +79,19 @@ public:
   void add(const std::string& hash,
            const cache_entry_t& entry,
            const std::map<std::string, expected_file_t>& expected_files,
-           const bool allow_hard_links);
+           bool allow_hard_links);
 
 private:
   bool lookup_in_local_cache(const std::string& hash,
                              const std::map<std::string, expected_file_t>& expected_files,
-                             const bool allow_hard_links,
-                             const bool create_target_dirs,
+                             bool allow_hard_links,
+                             bool create_target_dirs,
                              int& return_code);
 
   bool lookup_in_remote_cache(const std::string& hash,
                               const std::map<std::string, expected_file_t>& expected_files,
-                              const bool allow_hard_links,
-                              const bool create_target_dirs,
+                              bool allow_hard_links,
+                              bool create_target_dirs,
                               int& return_code);
 
   local_cache_t m_local_cache;
