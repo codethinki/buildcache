@@ -145,6 +145,9 @@ bool program_wrapper_t::handle_command(int& return_code) {
                                     m_active_capabilities.hard_links(),
                                     m_active_capabilities.create_target_dirs(),
                                     return_code)) {
+            // TODO(m): We need to populate the program wrapper object with the implicit input files
+            // that the direct mode lookup gave us. Otherwise the depfile generation will not work.
+            finalize_after_hit();
             return true;
           }
         }
@@ -174,6 +177,7 @@ bool program_wrapper_t::handle_command(int& return_code) {
       }
 
       debug::log(debug::INFO) << "Cache hit (" << hash << ")";
+      finalize_after_hit();
       return true;
     }
 
@@ -294,6 +298,10 @@ string_list_t program_wrapper_t::get_input_files() {
 std::string program_wrapper_t::preprocess_source() {
   // Default: There is no prepocessing step.
   return std::string();
+}
+
+void program_wrapper_t::finalize_after_hit() {
+  // Default: Do not produce a dependency file.
 }
 
 sys::run_result_t program_wrapper_t::run_for_miss() {

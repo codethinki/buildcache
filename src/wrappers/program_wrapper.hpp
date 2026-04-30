@@ -159,6 +159,14 @@ protected:
   /// @throws runtime_error if the request could not be completed.
   virtual std::string preprocess_source();
 
+  /// @brief Do final work after a cache hit.
+  ///
+  /// This is an excellent place to create dynamically generated build artifacts that are not
+  /// reproduced by the cache directly. An example is to create compilation unit dependency files
+  /// (.d files).
+  /// @throws runtime_error if the request could not be completed.
+  virtual void finalize_after_hit();
+
   /// @brief Run the actual command (when there is a cache miss).
   /// @returns the run result for the child process.
   virtual sys::run_result_t run_for_miss();

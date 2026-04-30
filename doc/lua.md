@@ -42,6 +42,7 @@ documentation):
 | get_hash_extra_content() | Extra wrapper-specific content to mix into the cache key | An empty string |
 | get_input_files()\* | Get the paths to the input files for the command | And empty table |
 | preprocess_source() | The preprocessed source code (e.g. for C/C++) | An empty string |
+| finalize_after_hit() | (nothing) | - |
 | run_for_miss() | A `sys::run_result_t` compatible table | *See note\*\** |
 
 \*: `get_input_files` is only used in direct mode, which requires that

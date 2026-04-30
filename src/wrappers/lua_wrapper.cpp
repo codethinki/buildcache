@@ -674,6 +674,13 @@ std::string lua_wrapper_t::preprocess_source() {
   return program_wrapper_t::preprocess_source();
 }
 
+void lua_wrapper_t::finalize_after_hit() {
+  if (m_runner.call("finalize_after_hit")) {
+    return;
+  }
+  program_wrapper_t::finalize_after_hit();
+}
+
 sys::run_result_t lua_wrapper_t::run_for_miss() {
   if (m_runner.call("run_for_miss")) {
     return pop_run_result(m_runner.state());
