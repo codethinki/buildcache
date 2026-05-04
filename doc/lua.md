@@ -39,6 +39,7 @@ documentation):
 | get_program_id() | A unique program identification | The MD4 hash of the program binary |
 | get_relevant_arguments() | Arguments that can affect the build output | All arguments |
 | get_relevant_env_vars() | Environment variables that can affect the build output | An empty table |
+| get_hash_extra_content() | Extra wrapper-specific content to mix into the cache key | An empty string |
 | get_input_files()\* | Get the paths to the input files for the command | And empty table |
 | preprocess_source() | The preprocessed source code (e.g. for C/C++) | An empty string |
 | get_implicit_input_files()\* | Get a list of paths to implicit input files (includes) | And empty table |

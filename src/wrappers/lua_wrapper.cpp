@@ -653,6 +653,13 @@ std::map<std::string, std::string> lua_wrapper_t::get_relevant_env_vars() {
   return program_wrapper_t::get_relevant_env_vars();
 }
 
+std::string lua_wrapper_t::get_hash_extra_content() {
+  if (m_runner.call("get_hash_extra_content")) {
+    return pop_string(m_runner.state());
+  }
+  return program_wrapper_t::get_hash_extra_content();
+}
+
 string_list_t lua_wrapper_t::get_input_files() {
   if (m_runner.call("get_input_files")) {
     return pop_string_list(m_runner.state());

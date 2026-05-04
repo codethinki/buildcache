@@ -101,6 +101,9 @@ bool program_wrapper_t::handle_command(int& return_code) {
     hasher.update(get_relevant_env_vars());
     PERF_STOP(FILTER_ARGS);
 
+    // Hash any wrapper-specific extra content (e.g., PCH file for MSVC /Yu builds).
+    hasher.update(get_hash_extra_content());
+
     // This string will be non-empty if we are able to create a direct mode cache lookup hash. If we
     // have a miss in the DM cache, this will be used for creating the DM cache entry.
     std::string direct_hash;
@@ -275,6 +278,11 @@ std::map<std::string, std::string> program_wrapper_t::get_relevant_env_vars() {
   // Default: There are no relevant environment variables.
   std::map<std::string, std::string> env_vars;
   return env_vars;
+}
+
+std::string program_wrapper_t::get_hash_extra_content() {
+  // Default: no additional content to hash.
+  return std::string();
 }
 
 string_list_t program_wrapper_t::get_input_files() {

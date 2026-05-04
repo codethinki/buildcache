@@ -29,6 +29,7 @@
 #include <string>
 
 namespace bcache {
+
 /// @brief The base class for all program wrappers.
 ///
 /// Specialized program wrappers inherit from this class and implement the relevant virtual methods
@@ -136,6 +137,14 @@ protected:
   /// @note The purpose of this function is to create a list of environment variables that may
   /// affect program output.
   virtual std::map<std::string, std::string> get_relevant_env_vars();
+
+  /// @brief Get additional wrapper-specific content hash for the cache key.
+  ///
+  /// Override this method to return extra hash data that is not covered by arguments,
+  /// environment variables, or preprocessed source. Called after hashing relevant arguments and
+  /// environment variables, before both direct mode and preprocessor mode lookups.
+  /// @returns a hash string to mix into the cache key, or an empty string if none.
+  virtual std::string get_hash_extra_content();
 
   /// @brief Get the paths to the input files for the command.
   /// @returns the files that are used as primary input.

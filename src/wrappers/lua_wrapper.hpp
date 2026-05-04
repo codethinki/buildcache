@@ -81,6 +81,7 @@ private:
   std::string get_program_id() override;
   string_list_t get_relevant_arguments() override;
   std::map<std::string, std::string> get_relevant_env_vars() override;
+  std::string get_hash_extra_content() override;
   string_list_t get_input_files() override;
   std::string preprocess_source() override;
   string_list_t get_implicit_input_files() override;
