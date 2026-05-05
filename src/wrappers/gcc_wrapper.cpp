@@ -486,7 +486,4 @@ std::string gcc_wrapper_t::preprocess_source() {
   return file::read(preprocessed_file.path());
 }
 
-string_list_t gcc_wrapper_t::get_implicit_input_files() {
-  return m_implicit_input_files;
-}
 }  // namespace bcache

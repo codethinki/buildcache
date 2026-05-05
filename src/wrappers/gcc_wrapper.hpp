@@ -38,15 +38,12 @@ protected:
   std::map<std::string, std::string> get_relevant_env_vars() override;
   string_list_t get_input_files() override;
   std::string preprocess_source() override;
-  string_list_t get_implicit_input_files() override;
 
 private:
   void resolve_args() override;
   string_list_t parse_args(const string_list_t& args);
   string_list_t parse_response_file(const std::string& filename);
   virtual string_list_t get_include_files(const std::string& std_err) const;
-
-  string_list_t m_implicit_input_files;
 };
 }  // namespace bcache
 #endif  // BUILDCACHE_GCC_WRAPPER_HPP_

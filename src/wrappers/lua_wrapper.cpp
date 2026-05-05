@@ -674,13 +674,6 @@ std::string lua_wrapper_t::preprocess_source() {
   return program_wrapper_t::preprocess_source();
 }
 
-string_list_t lua_wrapper_t::get_implicit_input_files() {
-  if (m_runner.call("get_implicit_input_files")) {
-    return pop_string_list(m_runner.state());
-  }
-  return program_wrapper_t::get_implicit_input_files();
-}
-
 sys::run_result_t lua_wrapper_t::run_for_miss() {
   if (m_runner.call("run_for_miss")) {
     return pop_run_result(m_runner.state());

@@ -43,14 +43,12 @@ private:
   std::map<std::string, std::string> get_relevant_env_vars() override;
   string_list_t get_input_files() override;
   std::string preprocess_source() override;
-  string_list_t get_implicit_input_files() override;
 
   string_list_t parse_options(const string_list_t& unresolved_arguments);
   void process_implicit_input_files_and_relevant_env_vars();
 
   string_list_t m_relevant_args;
   std::map<std::string, std::string> m_relevant_env_vars;
-  string_list_t m_implicit_input_files;
 
   std::string m_output_dir;
   string_list_t m_externs;

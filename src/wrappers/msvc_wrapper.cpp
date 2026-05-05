@@ -472,10 +472,6 @@ std::string msvc_wrapper_t::preprocess_source() {
   return result.std_out;
 }
 
-string_list_t msvc_wrapper_t::get_implicit_input_files() {
-  return m_implicit_input_files;
-}
-
 sys::run_result_t msvc_wrapper_t::run_for_miss() {
   // Capture printed source file name (stdout) in cache entry.
   scoped_unset_env_t scoped_off(ENV_VS_OUTPUT_REDIRECTION);

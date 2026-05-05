@@ -170,7 +170,7 @@ bool program_wrapper_t::handle_command(int& return_code) {
                        return_code)) {
       if (!direct_hash.empty()) {
         // Add a direct mode cache entry.
-        m_cache.add_direct(direct_hash, hash, get_implicit_input_files());
+        m_cache.add_direct(direct_hash, hash, m_implicit_input_files);
       }
 
       debug::log(debug::INFO) << "Cache hit (" << hash << ")";
@@ -221,7 +221,7 @@ bool program_wrapper_t::handle_command(int& return_code) {
 
       if (!direct_hash.empty()) {
         // Add a direct mode cache entry.
-        m_cache.add_direct(direct_hash, hash, get_implicit_input_files());
+        m_cache.add_direct(direct_hash, hash, m_implicit_input_files);
       }
     }
 
@@ -294,12 +294,6 @@ string_list_t program_wrapper_t::get_input_files() {
 std::string program_wrapper_t::preprocess_source() {
   // Default: There is no prepocessing step.
   return std::string();
-}
-
-string_list_t program_wrapper_t::get_implicit_input_files() {
-  // Default: No implicit input files.
-  string_list_t result;
-  return result;
 }
 
 sys::run_result_t program_wrapper_t::run_for_miss() {

@@ -42,11 +42,10 @@ documentation):
 | get_hash_extra_content() | Extra wrapper-specific content to mix into the cache key | An empty string |
 | get_input_files()\* | Get the paths to the input files for the command | And empty table |
 | preprocess_source() | The preprocessed source code (e.g. for C/C++) | An empty string |
-| get_implicit_input_files()\* | Get a list of paths to implicit input files (includes) | And empty table |
 | run_for_miss() | A `sys::run_result_t` compatible table | *See note\*\** |
 
-\*: `get_input_files` and `get_implicit_input_files` are only used in direct
-mode, which requires that `direct_mode` is reported by `get_capabilities`.
+\*: `get_input_files` is only used in direct mode, which requires that
+`direct_mode` is reported by `get_capabilities`.
 
 \*\*: `run_for_miss`, when defined, shall run the actual command (as specified by
 `ARGS`) if a cache miss occurs. The return value shall be a table consisting of
@@ -89,4 +88,3 @@ the corresponding C++ function documentation):
 | parse_json(str) | Parse a JSON string and return a Lua table/value |
 | run(args) | Run the given command (passed as a list of arguments) |
 | split_args(str) | Construct a list of arguments from a string with a shell-like format |
-
