@@ -63,6 +63,10 @@ private:
       return m_script;
     }
 
+    const std::string& script_path() const {
+      return m_script_path;
+    }
+
     lua_State* state() {
       return m_state;
     }

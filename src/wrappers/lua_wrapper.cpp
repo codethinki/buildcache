@@ -640,11 +640,15 @@ bool lua_wrapper_t::can_handle_command() {
   try {
     // First check: regex match against program name.
     if (is_program_match(m_runner.script(), m_exe_path.real_path())) {
-      // Second check: Call can_handle_command(), if defined.
-      if (m_runner.call("can_handle_command")) {
-        result = pop_bool(m_runner.state());
-      } else {
-        result = true;
+      try {
+        // Second check: Call can_handle_command(), if defined.
+        if (m_runner.call("can_handle_command")) {
+          result = pop_bool(m_runner.state());
+        } else {
+          result = true;
+        }
+      } catch (std::runtime_error e) {
+        debug::log(debug::ERROR) << m_runner.script_path() << ": can_handle_command: " << e.what();
       }
     }
   } catch (...) {

@@ -47,6 +47,8 @@ public:
 
   /// @brief Check if this class implements a wrapper for the given command.
   /// @returns true if this wrapper can handle the command.
+  /// @note This method is called before @c resolve_args, so @c m_args is not yet defined. Use @c
+  /// m_unresolved_args if this method needs to inspect the arguments.
   virtual bool can_handle_command() = 0;
 
 protected:
