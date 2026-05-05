@@ -577,20 +577,21 @@ void lua_wrapper_t::runner_t::setup_lua_libs_and_globals() {
   lua_setglobal(m_state, "require_std");
 
   // Define global variables.
-  set_global(m_state, "UNRESOLVED_ARGS", m_unresolved_args, true);
+  // TODO(m): Expose m_exe_path.
+  set_global(m_state, "m_unresolved_args", m_unresolved_args, true);
   sync_globals_to_lua_state();
 }
 
 void lua_wrapper_t::runner_t::sync_globals_to_lua_state() {
-  set_global(m_state, "ARGS", m_args);
-  set_global(m_state, "IMPLICIT_INPUT_FILES", m_implicit_input_files);
+  set_global(m_state, "m_args", m_args);
+  set_global(m_state, "m_implicit_input_files", m_implicit_input_files);
 }
 
 void lua_wrapper_t::runner_t::sync_globals_from_lua_state() {
-  lua_getglobal(m_state, "ARGS");
+  lua_getglobal(m_state, "m_args");
   m_args = pop_string_list(m_state);
 
-  lua_getglobal(m_state, "IMPLICIT_INPUT_FILES");
+  lua_getglobal(m_state, "m_implicit_input_files");
   m_implicit_input_files = pop_string_list(m_state);
 }
 

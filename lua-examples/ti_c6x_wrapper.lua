@@ -96,7 +96,7 @@ end
 function resolve_args ()
   -- Iterate over all args and load any response files that we encounter.
   local new_args = {}
-  for _, arg in ipairs(ARGS) do
+  for _, arg in ipairs(m_args) do
     local response_file
     if starts_with(arg, "--cmd_file=") then
       response_file = arg:sub(12)
@@ -111,26 +111,26 @@ function resolve_args ()
   end
 
   -- Replace the old args with the new args.
-  ARGS = new_args
+  m_args = new_args
 end
 
 function get_build_files ()
   local files = {}
   local found_object_file = false
   local found_dep_file = false
-  for i = 2, #ARGS do
-    if starts_with(ARGS[i], "--output_file=") then
+  for i = 2, #m_args do
+    if starts_with(m_args[i], "--output_file=") then
       if found_object_file then
         error("Only a single target object file can be specified.")
       end
-      files["object"] = ARGS[i]:sub(15)
+      files["object"] = m_args[i]:sub(15)
       found_object_file = true
-    elseif starts_with(ARGS[i], "-ppd=") or starts_with(ARGS[i], "--preproc_dependency=") then
+    elseif starts_with(m_args[i], "-ppd=") or starts_with(m_args[i], "--preproc_dependency=") then
       if found_dep_file then
         error("Only a single dependency file can be specified.")
       end
-      local eq = ARGS[i]:find("=")
-      files["dep"] = ARGS[i]:sub(eq + 1)
+      local eq = m_args[i]:find("=")
+      files["dep"] = m_args[i]:sub(eq + 1)
       found_dep_file = true
     end
   end
@@ -144,7 +144,7 @@ function get_program_id ()
   -- TODO(m): Add things like executable file size too.
 
   -- Get the help string from the compiler (it includes the version string).
-  local result = bcache.run({ARGS[1], "--help"})
+  local result = bcache.run({m_args[1], "--help"})
   if result.return_code ~= 0 then
     error("Unable to get the compiler version information string.")
   end
@@ -156,11 +156,11 @@ function get_relevant_arguments ()
   local filtered_args = {}
 
   -- The first argument is the compiler binary without the path.
-  table.insert(filtered_args, bcache.get_file_part(ARGS[1]))
+  table.insert(filtered_args, bcache.get_file_part(m_args[1]))
 
   -- Note: We always skip the first arg since we have handled it already.
   local skip_next_arg = true
-  for _, arg in ipairs(ARGS) do
+  for _, arg in ipairs(m_args) do
     if not skip_next_arg then
       -- Generally unwanted argument (things that will not change how we go
       -- from preprocessed code to binary object files)?
@@ -189,7 +189,7 @@ function preprocess_source ()
   -- Check if this is a compilation command that we support.
   local is_object_compilation = false
   local has_object_output = false
-  for _, arg in ipairs(ARGS) do
+  for _, arg in ipairs(m_args) do
     if arg == "--compile_only" then
       is_object_compilation = true
     elseif starts_with(arg, "--output_file=") then
@@ -204,7 +204,7 @@ function preprocess_source ()
 
   -- Run the preprocessor step.
   local preprocessed_file = os.tmpname()
-  local preprocessor_args = make_preprocessor_cmd(ARGS, preprocessed_file)
+  local preprocessor_args = make_preprocessor_cmd(m_args, preprocessed_file)
   local result = bcache.run(preprocessor_args)
   if result.return_code ~= 0 then
     os.remove(preprocessed_file)

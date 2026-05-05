@@ -88,15 +88,15 @@ end
 function get_build_files ()
   local files = {}
   local found_object_file = false
-  for i = 2, #ARGS do
+  for i = 2, #m_args do
     local next_idx = i + 1
-    if (ARGS[i] == "-o") and (next_idx <= #ARGS) then
+    if (m_args[i] == "-o") and (next_idx <= #m_args) then
       if found_object_file then
         error("Only a single target object file can be specified.")
       end
-      files["object"] = ARGS[next_idx]
+      files["object"] = m_args[next_idx]
       found_object_file = true
-    elseif (ARGS[i] == "-ftest-coverage") then
+    elseif (m_args[i] == "-ftest-coverage") then
       error("Code coverage data is currently not supported.")
     end
   end
@@ -110,7 +110,7 @@ function get_program_id ()
   -- TODO(m): Add things like executable file size too.
 
   -- Get the version string for the compiler.
-  local result = bcache.run({ARGS[1], "--version"})
+  local result = bcache.run({m_args[1], "--version"})
   if result.return_code ~= 0 then
     error("Unable to get the compiler version information string.")
   end
@@ -122,11 +122,11 @@ function get_relevant_arguments ()
   local filtered_args = {}
 
   -- The first argument is the compiler binary without the path.
-  table.insert(filtered_args, bcache.get_file_part(ARGS[1]))
+  table.insert(filtered_args, bcache.get_file_part(m_args[1]))
 
   -- Note: We always skip the first arg since we have handled it already.
   local skip_next_arg = true
-  for _, arg in ipairs(ARGS) do
+  for _, arg in ipairs(m_args) do
     if not skip_next_arg then
       -- Does this argument specify a file (we don't want to hash those).
       local is_arg_plus_file_name = (arg == "-I") or (arg == "-MF") or
@@ -158,7 +158,7 @@ function preprocess_source ()
   -- Check if this is a compilation command that we support.
   local is_object_compilation = false
   local has_object_output = false
-  for _, arg in ipairs(ARGS) do
+  for _, arg in ipairs(m_args) do
     if arg == "-c" then
       is_object_compilation = true
     elseif arg == "-o" then
@@ -173,7 +173,7 @@ function preprocess_source ()
 
   -- Run the preprocessor step.
   local preprocessed_file = os.tmpname()
-  local preprocessor_args = make_preprocessor_cmd(ARGS, preprocessed_file)
+  local preprocessor_args = make_preprocessor_cmd(m_args, preprocessed_file)
   local result = bcache.run(preprocessor_args)
   if result.return_code ~= 0 then
     os.remove(preprocessed_file)

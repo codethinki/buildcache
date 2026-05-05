@@ -1,7 +1,7 @@
 -- Globals provided by the lua_wrapper interface (read-only from script perspective).
 read_globals = {
   "require_std",
-  "UNRESOLVED_ARGS",
+  "m_unresolved_args",
   bcache = {
     fields = {
       append_path = {},
@@ -28,8 +28,8 @@ read_globals = {
 -- that scripts define at global scope.
 globals = {
   -- Synced between wrapper and script.
-  "ARGS",
-  "IMPLICIT_INPUT_FILES",
+  "m_args",
+  "m_implicit_input_files",
 
   -- Wrapper interface functions (defined by scripts, called by the wrapper).
   "can_handle_command",

@@ -48,11 +48,11 @@ local _OPTIONS_WITH_ARGS = {
 }
 
 local function parse_arg (idx)
-  local arg = ARGS[idx]
+  local arg = m_args[idx]
   local arg2
 
   if _OPTIONS_WITH_ARGS[arg] then
-    arg2 = ARGS[idx+1]
+    arg2 = m_args[idx+1]
     return idx+2, arg, arg2
   end
 
@@ -66,7 +66,7 @@ end
 
 local function for_each_arg (f)
   local i = 2
-  while i <= #ARGS do
+  while i <= #m_args do
     local arg, arg2
     i, arg, arg2 = parse_arg(i)
     f(arg, arg2)
@@ -369,19 +369,19 @@ end
 
 function get_program_id ()
   -- Get the version string for the program.
-  local result = bcache.run({ARGS[1], "--version"})
+  local result = bcache.run({m_args[1], "--version"})
   if result.return_code ~= 0 then
     error("Unable to get the program version information string.")
   end
 
-  return ARGS[1] .. ":" .. result.std_out
+  return m_args[1] .. ":" .. result.std_out
 end
 
 function get_relevant_arguments ()
   local filtered_args = {}
 
   -- The first argument is the compiler binary without the path.
-  table.insert(filtered_args, bcache.get_file_part(ARGS[1]))
+  table.insert(filtered_args, bcache.get_file_part(m_args[1]))
   for_each_arg (function (arg, arg2)
     -- Ignore arguments that are handled implicitly.
     local ignore_arg = ((arg == "--config") or

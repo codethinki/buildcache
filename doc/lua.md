@@ -49,15 +49,19 @@ documentation):
 `direct_mode` is reported by `get_capabilities`.
 
 \*\*: `run_for_miss`, when defined, shall run the actual command (as specified by
-`ARGS`) if a cache miss occurs. The return value shall be a table consisting of
+`m_args`) if a cache miss occurs. The return value shall be a table consisting of
 `std_out`, `std_err` and `return_code` (see
 [sys::run_result_t](../src/sys/sys_utils.hpp)). The default implementation is
-equivalent to `bcache.run(ARGS, false)`.
+equivalent to `bcache.run(m_args, false)`.
 
 ## Miscellaneous
 
-All program arguments are available in the global `ARGS` array (an array of
-strings). `ARGS[1]` is the path to the program that is being wrapped.
+All program arguments are available in the global `m_args` array (an array of
+strings). `m_args[1]` is the path to the program that is being wrapped.
+
+The original unresolved arguments (before `resolve_args()` is called) are
+available in the read-only global `m_unresolved_args`. After preprocessing,
+implicitly discovered input files are available in `m_implicit_input_files`.
 
 To use Lua standard libraries (`coroutine`, `debug`, `io`, `math`, `os`,
 `package`, `string`, `table` or `utf8`), you must first load them by calling
