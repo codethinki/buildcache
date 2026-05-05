@@ -47,12 +47,12 @@ local _OPTIONS_WITH_ARGS = {
   ["--warnings-as-errors"] = true,
 }
 
-local function parse_arg (idx)
-  local arg = m_args[idx]
+local function parse_arg (args, idx)
+  local arg = args[idx]
   local arg2
 
   if _OPTIONS_WITH_ARGS[arg] then
-    arg2 = m_args[idx+1]
+    arg2 = args[idx+1]
     return idx+2, arg, arg2
   end
 
@@ -64,11 +64,20 @@ local function parse_arg (idx)
   return idx+1, arg, arg2
 end
 
+local function for_each_unresolved_arg (f)
+  local i = 2
+  while i <= #m_unresolved_args do
+    local arg, arg2
+    i, arg, arg2 = parse_arg(m_unresolved_args, i)
+    f(arg, arg2)
+  end
+end
+
 local function for_each_arg (f)
   local i = 2
   while i <= #m_args do
     local arg, arg2
-    i, arg, arg2 = parse_arg(i)
+    i, arg, arg2 = parse_arg(m_args, i)
     f(arg, arg2)
   end
 end
@@ -337,7 +346,7 @@ function can_handle_command ()
   -- Bail for unsupported arguments.
   -- TODO(m):
   --   * Add caching of "--store-check-profile=<prefix>"
-  for_each_arg (function (arg, arg2)
+  for_each_unresolved_arg (function (arg, arg2)
     if (arg == "--fix") or
        (arg == "--fix-errors") or
        ((arg == "--format-style") and (arg2 ~= "none")) or

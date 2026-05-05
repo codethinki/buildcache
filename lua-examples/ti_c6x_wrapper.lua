@@ -96,7 +96,7 @@ end
 function resolve_args ()
   -- Iterate over all args and load any response files that we encounter.
   local new_args = {}
-  for _, arg in ipairs(m_args) do
+  for _, arg in ipairs(m_unresolved_args) do
     local response_file
     if starts_with(arg, "--cmd_file=") then
       response_file = arg:sub(12)
@@ -110,7 +110,7 @@ function resolve_args ()
     end
   end
 
-  -- Replace the old args with the new args.
+  -- Define the resolved args.
   m_args = new_args
 end
 
