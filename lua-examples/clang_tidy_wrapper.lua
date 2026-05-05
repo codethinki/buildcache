@@ -26,10 +26,6 @@
 -- This wrapper caches results for clang-tidy.
 -------------------------------------------------------------------------------
 
--- For luacheck...
--- The following globals are provided by the BuildCache run-time environment:
--- luacheck: globals require_std ARGS bcache
-
 require_std("*")
 
 -------------------------------------------------------------------------------
@@ -130,7 +126,7 @@ local function load_config (src_file)
   local config_path = nil
   for_each_arg (function (arg, arg2)
     if arg == "--config" and arg2 then
-      config_path = bcache.remsolve_path(arg2)
+      config_path = bcache.resolve_path(arg2)
     end
   end)
 
@@ -268,7 +264,7 @@ local function preprocess_src (src_path, cmd, work_dir)
   -- Get all the arguments for the compiler command.
   local compile_args = bcache.split_args(cmd)
 
-  pp_type = "?"
+  local pp_type = "?"
 
   -- Check if we can use the compiler as a preprocessor. The advantages of
   -- using the compiler is that we can be pretty sure that it is installed on
@@ -290,7 +286,6 @@ local function preprocess_src (src_path, cmd, work_dir)
       -- TODO(m): We should use find_executable() here.
       if bcache.file_exists(path) then
         pp_path = bcache.resolve_path(path)
-        pp_name = bcache.get_file_part(pp_path)
         pp_type = "cpp"
         break
       end
@@ -410,7 +405,7 @@ end
 function preprocess_source ()
   -- Collect all source files.
   local src_files = {}
-  for_each_arg (function (arg, arg2)
+  for_each_arg (function (arg, _)
     if is_source_file(arg) then
       table.insert(src_files, bcache.resolve_path(arg))
     end
@@ -442,4 +437,3 @@ function preprocess_source ()
   -- Return the concatenation of all input data items.
   return table.concat(input_data_items, "#:#")
 end
-

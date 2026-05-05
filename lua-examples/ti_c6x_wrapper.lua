@@ -51,7 +51,7 @@ local function make_preprocessor_cmd (args, preprocessed_file)
 
   -- Drop arguments that we do not want/need.
   local drop_next_arg = false
-  for i, arg in ipairs(args) do
+  for _, arg in ipairs(args) do
     local drop_this_arg = drop_next_arg
     drop_next_arg = false
     if (arg == "--compile_only") or
@@ -81,7 +81,7 @@ local function append_response_file (args, file_name)
 
   -- Split the arguments.
   local new_args = bcache.split_args(args_string)
-  for i, arg in ipairs(new_args) do
+  for _, arg in ipairs(new_args) do
     table.insert(args, arg)
   end
 
@@ -96,7 +96,7 @@ end
 function resolve_args ()
   -- Iterate over all args and load any response files that we encounter.
   local new_args = {}
-  for i, arg in ipairs(ARGS) do
+  for _, arg in ipairs(ARGS) do
     local response_file
     if starts_with(arg, "--cmd_file=") then
       response_file = arg:sub(12)
@@ -119,7 +119,6 @@ function get_build_files ()
   local found_object_file = false
   local found_dep_file = false
   for i = 2, #ARGS do
-    local next_idx = i + 1
     if starts_with(ARGS[i], "--output_file=") then
       if found_object_file then
         error("Only a single target object file can be specified.")
@@ -161,7 +160,7 @@ function get_relevant_arguments ()
 
   -- Note: We always skip the first arg since we have handled it already.
   local skip_next_arg = true
-  for i, arg in ipairs(ARGS) do
+  for _, arg in ipairs(ARGS) do
     if not skip_next_arg then
       -- Generally unwanted argument (things that will not change how we go
       -- from preprocessed code to binary object files)?
@@ -190,7 +189,7 @@ function preprocess_source ()
   -- Check if this is a compilation command that we support.
   local is_object_compilation = false
   local has_object_output = false
-  for i, arg in ipairs(ARGS) do
+  for _, arg in ipairs(ARGS) do
     if arg == "--compile_only" then
       is_object_compilation = true
     elseif starts_with(arg, "--output_file=") then

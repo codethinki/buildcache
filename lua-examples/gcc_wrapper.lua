@@ -46,7 +46,7 @@ local function make_preprocessor_cmd (args, preprocessed_file)
 
   -- Drop arguments that we do not want/need.
   local drop_next_arg = false
-  for i, arg in ipairs(args) do
+  for _, arg in ipairs(args) do
     local drop_this_arg = drop_next_arg
     drop_next_arg = false
     if arg == "-c" then
@@ -126,7 +126,7 @@ function get_relevant_arguments ()
 
   -- Note: We always skip the first arg since we have handled it already.
   local skip_next_arg = true
-  for i, arg in ipairs(ARGS) do
+  for _, arg in ipairs(ARGS) do
     if not skip_next_arg then
       -- Does this argument specify a file (we don't want to hash those).
       local is_arg_plus_file_name = (arg == "-I") or (arg == "-MF") or
@@ -158,7 +158,7 @@ function preprocess_source ()
   -- Check if this is a compilation command that we support.
   local is_object_compilation = false
   local has_object_output = false
-  for i, arg in ipairs(ARGS) do
+  for _, arg in ipairs(ARGS) do
     if arg == "-c" then
       is_object_compilation = true
     elseif arg == "-o" then
