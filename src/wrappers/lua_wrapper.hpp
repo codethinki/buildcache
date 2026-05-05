@@ -21,9 +21,13 @@
 #define BUILDCACHE_LUA_WRAPPER_HPP_
 
 #include <base/env_utils.hpp>
+#include <base/file_utils.hpp>
+#include <base/string_list.hpp>
 #include <wrappers/program_wrapper.hpp>
+#include <string>
 
 extern "C" {
+// Forward declaration.
 typedef struct lua_State lua_State;
 }
 
@@ -44,16 +48,16 @@ private:
   // A helper class for managing the Lua state.
   class runner_t {
   public:
-    runner_t(const std::string& script_path, const string_list_t& args);
+    runner_t(const std::string& script_path,
+             const string_list_t& unresolved_args,
+             string_list_t& args,
+             string_list_t& implicit_input_files);
     ~runner_t();
 
     /// @brief Call a Lua function.
     /// @param func The name of the function.
     /// @returns true if the call was successful (i.e. the Lua function is defined).
     bool call(const std::string& func);
-
-    /// @returns the contents of the ARGS Lua variable.
-    string_list_t get_resolved_args();
 
     const std::string& script() const {
       return m_script;
@@ -66,12 +70,16 @@ private:
   private:
     void init_lua_state();
     void setup_lua_libs_and_globals();
+    void sync_globals_to_lua_state();
+    void sync_globals_from_lua_state();
     [[noreturn]] void bail(const std::string& message);
 
     lua_State* m_state = nullptr;
     const std::string m_script_path;
-    const string_list_t m_args;
     scoped_set_env_t m_lua_path_env;
+    const string_list_t& m_unresolved_args;  // Reference to program_wrapper_t object
+    string_list_t& m_args;                   // Reference to program_wrapper_t object
+    string_list_t& m_implicit_input_files;   // Reference to program_wrapper_t object
     std::string m_script;
   };
 
