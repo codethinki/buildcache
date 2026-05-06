@@ -95,6 +95,9 @@ build_windows:
           }
         }
       }
+    # Install msys to get a proper bash environment.
+    - choco install msys2 -y -r
+    - $env:Path="C:\tools\msys64\usr\bin;$env:Path"
   script:
     # Prepare build.
     - New-Item -ItemType Directory -Path build -Force
@@ -106,6 +109,11 @@ build_windows:
 
     # Run unit tests.
     - ctest -j 3 -C Release
+
+    # Run system tests.
+    - Push-Location Release
+    - bash ../../test_scripts/build_with_buildcache.sh
+    - Pop-Location
 
     # Install & package.
     - cd ..

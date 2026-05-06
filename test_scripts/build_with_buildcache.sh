@@ -6,17 +6,16 @@
 function is_windows() {
     local u
     u=$(uname -s)
-    if [ "${u:0:5}" == "MINGW" ]; then
-        return 0
+    if [ "${u:0:5}" == "MINGW" ] || [ "${u:0:4}" == "MSYS" ]; then
+        return 0  # ok/true
     fi
-    return 1
+    return 1  # fail/false
 }
 
 function cleanup() {
     [[ -n "${CLONE_DIR}" ]] && rm -rf "${CLONE_DIR}"
     [[ -n "${BUILDCACHE_DIR}" ]] && rm -rf "${BUILDCACHE_DIR}"
     [[ -n "${LOG_DIR}" ]] && rm -rf "${LOG_DIR}"
-    [[ -n "${SYMLINKS_DIR}" ]] && rm -rf "${SYMLINKS_DIR}"
 }
 
 # Treat errors with exit code 1.
@@ -52,18 +51,8 @@ if [[ ! -x "${BUILDCACHEEXE}" ]]; then
 fi
 echo "BuildCache executable: ${BUILDCACHEEXE}"
 
-# Install BuildCache and symlinks to BuildCache for common compilers.
-SYMLINKS_DIR="${BUILD_DIR}/symlinks"
-echo "Install symlinks in: ${SYMLINKS_DIR}"
-rm -rf "${SYMLINKS_DIR}" ; mkdir -p "${SYMLINKS_DIR}"
-ln -s "${BUILDCACHEEXE}" "${SYMLINKS_DIR}/cc${EXESUFFIX}"
-ln -s "${BUILDCACHEEXE}" "${SYMLINKS_DIR}/c++${EXESUFFIX}"
-ln -s "${BUILDCACHEEXE}" "${SYMLINKS_DIR}/gcc${EXESUFFIX}"
-ln -s "${BUILDCACHEEXE}" "${SYMLINKS_DIR}/g++${EXESUFFIX}"
-ln -s "${BUILDCACHEEXE}" "${SYMLINKS_DIR}/clang${EXESUFFIX}"
-ln -s "${BUILDCACHEEXE}" "${SYMLINKS_DIR}/clang++${EXESUFFIX}"
-ln -s "${BUILDCACHEEXE}" "${SYMLINKS_DIR}/cl${EXESUFFIX}"
-export PATH="${SYMLINKS_DIR}:${BUILD_DIR}:${PATH}"
+# Add the build directory to PATH so that buildcache is accessible.
+export PATH="${BUILD_DIR}:${PATH}"
 
 # Configure BuildCache.
 export BUILDCACHE_DIR=/tmp/.buildcache-$$
@@ -88,7 +77,7 @@ buildcache -C
 cd "${CLONE_DIR}"
 rm -rf "${CLONE_BUILD_DIR}" ; mkdir -p "${CLONE_BUILD_DIR}"
 cd "${CLONE_BUILD_DIR}"
-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release "${CLONE_SRC_DIR}"
+cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=buildcache -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache "${CLONE_SRC_DIR}"
 
 time BUILDCACHE_LOG_FILE="${LOG_DIR}/test-pass-1.log" ninja
 buildcache -s
@@ -99,7 +88,7 @@ echo "======== Second build (warm cache, direct mode OFF ) ========"
 cd "${CLONE_DIR}"
 rm -rf "${CLONE_BUILD_DIR}" ; mkdir -p "${CLONE_BUILD_DIR}"
 cd "${CLONE_BUILD_DIR}"
-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release "${CLONE_SRC_DIR}"
+cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=buildcache -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache "${CLONE_SRC_DIR}"
 
 time BUILDCACHE_LOG_FILE="${LOG_DIR}/test-pass-2.log" BUILDCACHE_DIRECT_MODE=false ninja
 buildcache -s
@@ -110,7 +99,7 @@ echo "======== Third build (warm cache, direct mode ON ) ========"
 cd "${CLONE_DIR}"
 rm -rf "${CLONE_BUILD_DIR}" ; mkdir -p "${CLONE_BUILD_DIR}"
 cd "${CLONE_BUILD_DIR}"
-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release "${CLONE_SRC_DIR}"
+cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=buildcache -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache "${CLONE_SRC_DIR}"
 
 time BUILDCACHE_LOG_FILE="${LOG_DIR}/test-pass-3.log" ninja
 buildcache -s
