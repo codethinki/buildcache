@@ -100,7 +100,6 @@ string_list_t ghs_wrapper_t::get_include_files(const std::string& std_err) const
 
 bool ghs_wrapper_t::can_handle_command() {
   // Is this the right compiler?
-
   static const std::list<std::string> supported = {"ccarm",
                                                    "ccintarm",
                                                    "cxarm",
@@ -211,9 +210,4 @@ string_list_t ghs_wrapper_t::get_relevant_arguments() {
   return filtered_args;
 }
 
-std::map<std::string, std::string> ghs_wrapper_t::get_relevant_env_vars() {
-  // TODO(m): What environment variables can affect the build result?
-  std::map<std::string, std::string> env_vars;
-  return env_vars;
-}
 }  // namespace bcache

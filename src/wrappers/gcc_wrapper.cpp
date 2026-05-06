@@ -468,12 +468,6 @@ string_list_t gcc_wrapper_t::get_relevant_arguments() {
   return filtered_args;
 }
 
-std::map<std::string, std::string> gcc_wrapper_t::get_relevant_env_vars() {
-  // TODO(m): What environment variables can affect the build result?
-  std::map<std::string, std::string> env_vars;
-  return env_vars;
-}
-
 string_list_t gcc_wrapper_t::get_input_files() {
   string_list_t input_files;
 
