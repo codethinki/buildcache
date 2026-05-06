@@ -38,23 +38,6 @@ namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
 const std::string HASH_VERSION = "4";
 
-bool is_arg_plus_file_name(const std::string& arg) {
-  // Is this an argument that is followed by a file path?
-  static const std::set<std::string> path_args = {"-I", "-MF", "-MT", "-MQ", "-o"};
-  return path_args.find(arg) != path_args.end();
-}
-
-bool is_arg_pair(const std::string& arg) {
-  // Is this an argument that is followed by an option?
-  // TODO(m): Recognize more arg pairs.
-  return is_arg_plus_file_name(arg);
-}
-
-bool is_source_file(const std::string& arg) {
-  const auto ext = lower_case(file::get_extension(arg));
-  return ((ext == ".cpp") || (ext == ".cc") || (ext == ".cxx") || (ext == ".c"));
-}
-
 bool has_debug_symbols(const string_list_t& args) {
   // TODO(m): Handle more debug options (e.g. -g0, -gxcoff3, ...).
   const std::set<std::string> debug_options = {"-g",
@@ -198,6 +181,17 @@ bool is_file_identical_to(const std::string& path,
 
 }  // namespace
 
+bool gcc_wrapper_t::is_arg_plus_file_name(const std::string& arg) {
+  // Is this an argument that is followed by a file path?
+  static const std::set<std::string> path_args = {"-I", "-MF", "-MT", "-MQ", "-o"};
+  return path_args.find(arg) != path_args.end();
+}
+
+bool gcc_wrapper_t::is_source_file(const std::string& arg) {
+  const auto ext = lower_case(file::get_extension(arg));
+  return ((ext == ".cpp") || (ext == ".cc") || (ext == ".cxx") || (ext == ".c"));
+}
+
 gcc_wrapper_t::gcc_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
     : program_wrapper_t(exe_path, args) {
 }
@@ -298,7 +292,7 @@ void gcc_wrapper_t::maybe_generate_dependency_file() const {
       throw std::runtime_error("Unsupported flag: -MQ");
     } else if (is_source_file(m_args[i])) {
       srcfile = file::resolve_path(m_args[i]);
-    } else if (is_arg_pair(m_args[i]) && (next_idx < m_args.size())) {
+    } else if (is_arg_plus_file_name(m_args[i]) && (next_idx < m_args.size())) {
       i += 1;
     }
   }
@@ -488,7 +482,7 @@ string_list_t gcc_wrapper_t::get_input_files() {
   bool skip_next_arg = true;
   for (const auto& arg : m_args) {
     if (!skip_next_arg) {
-      if (is_arg_pair(arg)) {
+      if (is_arg_plus_file_name(arg)) {
         skip_next_arg = true;
       } else if (is_source_file(arg)) {
         input_files += file::resolve_path(arg);

@@ -35,11 +35,6 @@ namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
 const std::string HASH_VERSION = "2";
 
-bool is_source_file(const std::string& arg) {
-  const auto ext = lower_case(file::get_extension(arg));
-  return ((ext == ".cpp") || (ext == ".cc") || (ext == ".cxx") || (ext == ".c"));
-}
-
 std::string get_nonexisting_source_file_path() {
   // Try a few different paths until we find one that represents a non-existing file...
   for (int i = 0; i < 100; ++i) {
@@ -193,10 +188,7 @@ string_list_t ghs_wrapper_t::get_relevant_arguments() {
   bool skip_next_arg = true;
   for (const auto& arg : m_args) {
     if (!skip_next_arg) {
-      // Does this argument specify a file (we don't want to hash those).
-      const bool is_arg_plus_file_name =
-          ((arg == "-I") || (arg == "-MF") || (arg == "-MT") || (arg == "-MQ") || (arg == "-o"));
-
+      // Does this argument specify a file (we don't want to hash those)?
       // Generally unwanted argument (things that will not change how we go from preprocessed code
       // to binary object files)?
       const auto first_two_chars = arg.substr(0, 2);
@@ -204,7 +196,7 @@ string_list_t ghs_wrapper_t::get_relevant_arguments() {
           ((first_two_chars == "-I") || (first_two_chars == "-D") || (first_two_chars == "-M") ||
            (arg.substr(0, 8) == "-os_dir=") || is_source_file(arg));
 
-      if (is_arg_plus_file_name) {
+      if (is_arg_plus_file_name(arg)) {
         skip_next_arg = true;
       } else if (!is_unwanted_arg) {
         filtered_args += arg;

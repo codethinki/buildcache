@@ -40,6 +40,12 @@ protected:
   std::string preprocess_source() override;
   void finalize_after_hit() override;
 
+  /// @brief Returns true if @p arg is a compiler argument that is followed by a file path.
+  static bool is_arg_plus_file_name(const std::string& arg);
+
+  /// @brief Returns true if @p arg looks like a C/C++ source file name.
+  static bool is_source_file(const std::string& arg);
+
 private:
   void resolve_args() override;
   string_list_t parse_args(const string_list_t& args);
