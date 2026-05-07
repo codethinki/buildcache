@@ -393,7 +393,8 @@ static std::string preprocess_file(const std::string& file) {
 std::string rust_wrapper_t::preprocess_source() {
   string_list_t sources;
 
-  for (const auto& file : get_implicit_input_files()) {
+  process_implicit_input_files_and_relevant_env_vars();
+  for (const auto& file : m_implicit_input_files) {
     sources += preprocess_file(file);
   }
 
@@ -403,16 +404,6 @@ std::string rust_wrapper_t::preprocess_source() {
 
   // Delimit the sources with an arbitrarily chosen set of non-rust legal ascii control characters.
   return sources.join("\n \f\a\r\re \n");
-}
-
-// Getting the implicit input files requires parsing .d files, which also will contribute
-// to the relevant environment variables. So we compute them together in
-// `rust_wrapper_t::get_implicit_input_files_and_relevant_env_vars`, which also makes sure that the
-// result isn't computed twice.
-string_list_t rust_wrapper_t::get_implicit_input_files() {
-  process_implicit_input_files_and_relevant_env_vars();
-
-  return m_implicit_input_files;
 }
 
 // Parse and verify all options passed to the invocation of rustc, and when possible collect data

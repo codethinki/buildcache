@@ -20,7 +20,6 @@
 #include <wrappers/lua_wrapper.hpp>
 
 #include <base/debug_utils.hpp>
-#include <base/file_utils.hpp>
 #include <config/configuration.hpp>
 #include <sys/perf_utils.hpp>
 #include <sys/sys_utils.hpp>
@@ -49,6 +48,33 @@ void assert_state_initialized(const lua_State* state) {
   if (state == nullptr) {
     throw std::runtime_error("Lua state has not been initialized (should not happen)!");
   }
+}
+
+int immutable_newindex(lua_State* state) {
+  return luaL_error(state, "Attempt to modify immutable table");
+}
+
+void set_global(lua_State* state,
+                const char* name,
+                const string_list_t& value,
+                bool make_const = false) {
+  lua_newtable(state);
+
+  if (make_const) {
+    lua_newtable(state);  // metatable
+    lua_pushcfunction(state, immutable_newindex);
+    lua_setfield(state, -2, "__newindex");
+    lua_pushliteral(state, "locked");
+    lua_setfield(state, -2, "__metatable");
+    lua_setmetatable(state, -2);
+  }
+
+  for (size_t i = 0; i < value.size(); ++i) {
+    (void)lua_pushlstring(state, value[i].c_str(), value[i].size());
+    lua_rawseti(state, -2, static_cast<lua_Integer>(i + 1));
+  }
+
+  lua_setglobal(state, name);
 }
 
 bool pop_bool(lua_State* state, bool keep_value_on_the_stack = false) {
@@ -475,8 +501,15 @@ std::string make_lua_path() {
 
 }  // namespace
 
-lua_wrapper_t::runner_t::runner_t(const std::string& script_path, const string_list_t& args)
-    : m_script_path(script_path), m_args(args), m_lua_path_env("LUA_PATH", make_lua_path()) {
+lua_wrapper_t::runner_t::runner_t(const std::string& script_path,
+                                  const string_list_t& unresolved_args,
+                                  string_list_t& args,
+                                  string_list_t& implicit_input_files)
+    : m_script_path(script_path),
+      m_lua_path_env("LUA_PATH", make_lua_path()),
+      m_unresolved_args(unresolved_args),
+      m_args(args),
+      m_implicit_input_files(implicit_input_files) {
   try {
     m_script = file::read(m_script_path);
   } catch (...) {
@@ -543,14 +576,23 @@ void lua_wrapper_t::runner_t::setup_lua_libs_and_globals() {
   lua_pushcfunction(m_state, l_require_std);
   lua_setglobal(m_state, "require_std");
 
-  // Add a global variable, "ARGS", that contains the program arguments (this mimics the m_args
-  // member of the C++ program_wrapper_t base class).
-  lua_newtable(m_state);
-  for (size_t i = 0; i < m_args.size(); ++i) {
-    (void)lua_pushlstring(m_state, m_args[i].c_str(), m_args[i].size());
-    lua_rawseti(m_state, -2, static_cast<lua_Integer>(i + 1));
-  }
-  lua_setglobal(m_state, "ARGS");
+  // Define global variables.
+  // TODO(m): Expose m_exe_path.
+  set_global(m_state, "m_unresolved_args", m_unresolved_args, true);
+  sync_globals_to_lua_state();
+}
+
+void lua_wrapper_t::runner_t::sync_globals_to_lua_state() {
+  set_global(m_state, "m_args", m_args);
+  set_global(m_state, "m_implicit_input_files", m_implicit_input_files);
+}
+
+void lua_wrapper_t::runner_t::sync_globals_from_lua_state() {
+  lua_getglobal(m_state, "m_args");
+  m_args = pop_string_list(m_state);
+
+  lua_getglobal(m_state, "m_implicit_input_files");
+  m_implicit_input_files = pop_string_list(m_state);
 }
 
 [[noreturn]] void lua_wrapper_t::runner_t::bail(const std::string& message) {
@@ -567,6 +609,10 @@ bool lua_wrapper_t::runner_t::call(const std::string& func) {
   if (!lua_isfunction(m_state, -1)) {
     return false;
   }
+
+  // Ensure that Lua has access to the latest program wrapper state.
+  sync_globals_to_lua_state();
+
   debug::log(debug::DEBUG) << "Calling Lua function: " << func;
   PERF_START(LUA_RUN);
   const auto success = (lua_pcall(m_state, 0, 1, 0) == 0);
@@ -574,19 +620,19 @@ bool lua_wrapper_t::runner_t::call(const std::string& func) {
   if (!success) {
     bail("Lua error");
   }
-  return true;
-}
 
-string_list_t lua_wrapper_t::runner_t::get_resolved_args() {
-  init_lua_state();
-  lua_getglobal(m_state, "ARGS");
-  return pop_string_list(m_state);
+  // Update the program wrapper state from the Lua state, in case a global variable was modified by
+  // the Lua function.
+  sync_globals_from_lua_state();
+
+  return true;
 }
 
 lua_wrapper_t::lua_wrapper_t(const file::exe_path_t& exe_path,
                              const string_list_t& args,
                              const std::string& lua_script_path)
-    : program_wrapper_t(exe_path, args), m_runner(lua_script_path, args) {
+    : program_wrapper_t(exe_path, args),
+      m_runner(lua_script_path, m_unresolved_args, m_args, m_implicit_input_files) {
 }
 
 bool lua_wrapper_t::can_handle_command() {
@@ -594,11 +640,15 @@ bool lua_wrapper_t::can_handle_command() {
   try {
     // First check: regex match against program name.
     if (is_program_match(m_runner.script(), m_exe_path.real_path())) {
-      // Second check: Call can_handle_command(), if defined.
-      if (m_runner.call("can_handle_command")) {
-        result = pop_bool(m_runner.state());
-      } else {
-        result = true;
+      try {
+        // Second check: Call can_handle_command(), if defined.
+        if (m_runner.call("can_handle_command")) {
+          result = pop_bool(m_runner.state());
+        } else {
+          result = true;
+        }
+      } catch (std::runtime_error e) {
+        debug::log(debug::ERROR) << m_runner.script_path() << ": can_handle_command: " << e.what();
       }
     }
   } catch (...) {
@@ -610,9 +660,7 @@ bool lua_wrapper_t::can_handle_command() {
 }
 
 void lua_wrapper_t::resolve_args() {
-  if (m_runner.call("resolve_args")) {
-    m_args = m_runner.get_resolved_args();
-  } else {
+  if (!m_runner.call("resolve_args")) {
     program_wrapper_t::resolve_args();
   }
 }
@@ -674,11 +722,11 @@ std::string lua_wrapper_t::preprocess_source() {
   return program_wrapper_t::preprocess_source();
 }
 
-string_list_t lua_wrapper_t::get_implicit_input_files() {
-  if (m_runner.call("get_implicit_input_files")) {
-    return pop_string_list(m_runner.state());
+void lua_wrapper_t::finalize_after_hit() {
+  if (m_runner.call("finalize_after_hit")) {
+    return;
   }
-  return program_wrapper_t::get_implicit_input_files();
+  program_wrapper_t::finalize_after_hit();
 }
 
 sys::run_result_t lua_wrapper_t::run_for_miss() {

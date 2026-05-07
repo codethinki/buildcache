@@ -12,7 +12,11 @@ variables:
   PACKAGE_FILE_WINDOWS: "buildcache-windows.zip"
   PACKAGE_FILE_MACOS: "buildcache-macos.zip"
 
+include:
+  - local: docker/.gitlab-ci.yml
+
 stages:
+  - build-docker
   - build
   - upload
   - release
@@ -20,20 +24,9 @@ stages:
 
 .build_linux:
   stage: build
-  image: ubuntu:20.04
+  image: registry.gitlab.com/bits-n-bites/buildcache/ubuntu20-ci:1
   variables:
     CTEST_OUTPUT_ON_FAILURE: "ON"
-  before_script:
-    - apt-get update
-    - |
-      DEBIAN_FRONTEND=noninteractive apt-get install -y \
-          build-essential \
-          clang-format \
-          clang-tidy \
-          cmake \
-          g++ \
-          git \
-          ninja-build
   script:
     # Prepare build.
     - mkdir -p build
@@ -102,6 +95,9 @@ build_windows:
           }
         }
       }
+    # Install msys to get a proper bash environment.
+    - choco install msys2 -y -r
+    - $env:Path="C:\tools\msys64\usr\bin;$env:Path"
   script:
     # Prepare build.
     - New-Item -ItemType Directory -Path build -Force
@@ -113,6 +109,11 @@ build_windows:
 
     # Run unit tests.
     - ctest -j 3 -C Release
+
+    # Run system tests.
+    - Push-Location Release
+    - bash ../../test_scripts/build_with_buildcache.sh
+    - Pop-Location
 
     # Install & package.
     - cd ..
@@ -220,15 +221,7 @@ pages:
   rules:
     - if: $CI_COMMIT_TAG && $CI_COMMIT_TAG =~ /^v[0-9]+.*/
   stage: doxygen
-  image: ubuntu:24.04
-  before_script:
-    - apt-get update
-    - |
-      DEBIAN_FRONTEND=noninteractive apt-get install -y \
-          build-essential \
-          cmake \
-          doxygen \
-          g++
+  image: registry.gitlab.com/bits-n-bites/buildcache/ubuntu26-ci:1
   script:
     # Prepare build.
     - cmake -S src -B build

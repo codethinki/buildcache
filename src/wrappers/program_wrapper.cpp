@@ -144,7 +144,9 @@ bool program_wrapper_t::handle_command(int& return_code) {
                                     expected_files,
                                     m_active_capabilities.hard_links(),
                                     m_active_capabilities.create_target_dirs(),
-                                    return_code)) {
+                                    return_code,
+                                    m_implicit_input_files)) {
+            finalize_after_hit();
             return true;
           }
         }
@@ -170,10 +172,11 @@ bool program_wrapper_t::handle_command(int& return_code) {
                        return_code)) {
       if (!direct_hash.empty()) {
         // Add a direct mode cache entry.
-        m_cache.add_direct(direct_hash, hash, get_implicit_input_files());
+        m_cache.add_direct(direct_hash, hash, m_implicit_input_files);
       }
 
       debug::log(debug::INFO) << "Cache hit (" << hash << ")";
+      finalize_after_hit();
       return true;
     }
 
@@ -221,7 +224,7 @@ bool program_wrapper_t::handle_command(int& return_code) {
 
       if (!direct_hash.empty()) {
         // Add a direct mode cache entry.
-        m_cache.add_direct(direct_hash, hash, get_implicit_input_files());
+        m_cache.add_direct(direct_hash, hash, m_implicit_input_files);
       }
     }
 
@@ -296,10 +299,8 @@ std::string program_wrapper_t::preprocess_source() {
   return std::string();
 }
 
-string_list_t program_wrapper_t::get_implicit_input_files() {
-  // Default: No implicit input files.
-  string_list_t result;
-  return result;
+void program_wrapper_t::finalize_after_hit() {
+  // Default: Do not produce a dependency file.
 }
 
 sys::run_result_t program_wrapper_t::run_for_miss() {

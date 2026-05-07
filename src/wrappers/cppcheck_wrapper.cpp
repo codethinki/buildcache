@@ -264,12 +264,6 @@ string_list_t cppcheck_wrapper_t::get_relevant_arguments() {
   return filtered_args;
 }
 
-std::map<std::string, std::string> cppcheck_wrapper_t::get_relevant_env_vars() {
-  // TODO(m): What environment variables can affect the analysis result?
-  std::map<std::string, std::string> env_vars;
-  return env_vars;
-}
-
 std::string cppcheck_wrapper_t::preprocess_source() {
   // Run the preprocessor step.
   const auto preprocessor_args = make_preprocessor_cmd();

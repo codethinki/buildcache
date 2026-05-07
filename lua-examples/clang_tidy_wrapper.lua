@@ -26,10 +26,6 @@
 -- This wrapper caches results for clang-tidy.
 -------------------------------------------------------------------------------
 
--- For luacheck...
--- The following globals are provided by the BuildCache run-time environment:
--- luacheck: globals require_std ARGS bcache
-
 require_std("*")
 
 -------------------------------------------------------------------------------
@@ -51,12 +47,12 @@ local _OPTIONS_WITH_ARGS = {
   ["--warnings-as-errors"] = true,
 }
 
-local function parse_arg (idx)
-  local arg = ARGS[idx]
+local function parse_arg (args, idx)
+  local arg = args[idx]
   local arg2
 
   if _OPTIONS_WITH_ARGS[arg] then
-    arg2 = ARGS[idx+1]
+    arg2 = args[idx+1]
     return idx+2, arg, arg2
   end
 
@@ -68,11 +64,20 @@ local function parse_arg (idx)
   return idx+1, arg, arg2
 end
 
+local function for_each_unresolved_arg (f)
+  local i = 2
+  while i <= #m_unresolved_args do
+    local arg, arg2
+    i, arg, arg2 = parse_arg(m_unresolved_args, i)
+    f(arg, arg2)
+  end
+end
+
 local function for_each_arg (f)
   local i = 2
-  while i <= #ARGS do
+  while i <= #m_args do
     local arg, arg2
-    i, arg, arg2 = parse_arg(i)
+    i, arg, arg2 = parse_arg(m_args, i)
     f(arg, arg2)
   end
 end
@@ -130,7 +135,7 @@ local function load_config (src_file)
   local config_path = nil
   for_each_arg (function (arg, arg2)
     if arg == "--config" and arg2 then
-      config_path = bcache.remsolve_path(arg2)
+      config_path = bcache.resolve_path(arg2)
     end
   end)
 
@@ -268,7 +273,7 @@ local function preprocess_src (src_path, cmd, work_dir)
   -- Get all the arguments for the compiler command.
   local compile_args = bcache.split_args(cmd)
 
-  pp_type = "?"
+  local pp_type = "?"
 
   -- Check if we can use the compiler as a preprocessor. The advantages of
   -- using the compiler is that we can be pretty sure that it is installed on
@@ -290,7 +295,6 @@ local function preprocess_src (src_path, cmd, work_dir)
       -- TODO(m): We should use find_executable() here.
       if bcache.file_exists(path) then
         pp_path = bcache.resolve_path(path)
-        pp_name = bcache.get_file_part(pp_path)
         pp_type = "cpp"
         break
       end
@@ -342,7 +346,7 @@ function can_handle_command ()
   -- Bail for unsupported arguments.
   -- TODO(m):
   --   * Add caching of "--store-check-profile=<prefix>"
-  for_each_arg (function (arg, arg2)
+  for_each_unresolved_arg (function (arg, arg2)
     if (arg == "--fix") or
        (arg == "--fix-errors") or
        ((arg == "--format-style") and (arg2 ~= "none")) or
@@ -374,19 +378,19 @@ end
 
 function get_program_id ()
   -- Get the version string for the program.
-  local result = bcache.run({ARGS[1], "--version"})
+  local result = bcache.run({m_args[1], "--version"})
   if result.return_code ~= 0 then
     error("Unable to get the program version information string.")
   end
 
-  return ARGS[1] .. ":" .. result.std_out
+  return m_args[1] .. ":" .. result.std_out
 end
 
 function get_relevant_arguments ()
   local filtered_args = {}
 
   -- The first argument is the compiler binary without the path.
-  table.insert(filtered_args, bcache.get_file_part(ARGS[1]))
+  table.insert(filtered_args, bcache.get_file_part(m_args[1]))
   for_each_arg (function (arg, arg2)
     -- Ignore arguments that are handled implicitly.
     local ignore_arg = ((arg == "--config") or
@@ -410,7 +414,7 @@ end
 function preprocess_source ()
   -- Collect all source files.
   local src_files = {}
-  for_each_arg (function (arg, arg2)
+  for_each_arg (function (arg, _)
     if is_source_file(arg) then
       table.insert(src_files, bcache.resolve_path(arg))
     end
@@ -442,4 +446,3 @@ function preprocess_source ()
   -- Return the concatenation of all input data items.
   return table.concat(input_data_items, "#:#")
 end
-

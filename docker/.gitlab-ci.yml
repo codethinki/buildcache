@@ -1,0 +1,92 @@
+# CI pipeline for building and pushing Docker images used by the main CI pipeline.
+#
+# Trigger conditions (per job):
+#   - Automatically when files under docker/<image>/** change (push or MR).
+#   - Manually at any time via the GitLab CI "play" button.
+#
+# ubuntu20-ci: multi-arch (amd64 + arm64) — used by build_linux_amd64 / build_linux_arm64
+#
+#   build-ubuntu20-ci-amd64 ──┐
+#                              ├─► create-ubuntu20-ci-manifest
+#   build-ubuntu20-ci-arm64 ──┘
+#
+# ubuntu26-ci: amd64 only — used by the pages (doxygen) job
+
+variables:
+  REGISTRY_BASE: registry.gitlab.com/bits-n-bites/buildcache
+  IMAGE_TAG: "1"
+
+.docker_base:
+  image: docker:latest
+  services:
+    - docker:dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+
+.ubuntu20_rules:
+  rules:
+    - changes:
+        - docker/ubuntu20-ci/**
+      when: on_success
+    - when: manual
+      allow_failure: true
+
+build-ubuntu20-ci-amd64:
+  extends:
+    - .docker_base
+    - .ubuntu20_rules
+  stage: build-docker
+  tags:
+    - saas-linux-small-amd64
+  script:
+    - docker build --platform linux/amd64 -t ${REGISTRY_BASE}/ubuntu20-ci:${IMAGE_TAG}-amd64 docker/ubuntu20-ci
+    - docker push ${REGISTRY_BASE}/ubuntu20-ci:${IMAGE_TAG}-amd64
+
+build-ubuntu20-ci-arm64:
+  extends:
+    - .docker_base
+    - .ubuntu20_rules
+  stage: build-docker
+  tags:
+    - saas-linux-small-arm64
+  script:
+    - docker build --platform linux/arm64 -t ${REGISTRY_BASE}/ubuntu20-ci:${IMAGE_TAG}-arm64 docker/ubuntu20-ci
+    - docker push ${REGISTRY_BASE}/ubuntu20-ci:${IMAGE_TAG}-arm64
+
+create-ubuntu20-ci-manifest:
+  extends:
+    - .docker_base
+    - .ubuntu20_rules
+  stage: build-docker
+  tags:
+    - saas-linux-small-amd64
+  needs:
+    - build-ubuntu20-ci-amd64
+    - build-ubuntu20-ci-arm64
+  script:
+    - >-
+      docker buildx imagetools create
+      -t ${REGISTRY_BASE}/ubuntu20-ci:${IMAGE_TAG}
+      ${REGISTRY_BASE}/ubuntu20-ci:${IMAGE_TAG}-amd64
+      ${REGISTRY_BASE}/ubuntu20-ci:${IMAGE_TAG}-arm64
+
+.ubuntu26_rules:
+  rules:
+    - changes:
+        - docker/ubuntu26-ci/**
+      when: on_success
+    - when: manual
+      allow_failure: true
+
+build-ubuntu26-ci-amd64:
+  extends:
+    - .docker_base
+    - .ubuntu26_rules
+  stage: build-docker
+  tags:
+    - saas-linux-small-amd64
+  script:
+    - docker build --platform linux/amd64 -t ${REGISTRY_BASE}/ubuntu26-ci:${IMAGE_TAG} docker/ubuntu26-ci
+    - docker push ${REGISTRY_BASE}/ubuntu26-ci:${IMAGE_TAG}

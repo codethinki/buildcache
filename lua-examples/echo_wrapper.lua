@@ -28,6 +28,6 @@
 
 function get_program_id ()
   -- We use the full path to the executable as a program identifier.
-  return ARGS[1]
+  return m_args[1]
 end
 

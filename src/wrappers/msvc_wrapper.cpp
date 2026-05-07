@@ -39,7 +39,7 @@
 namespace bcache {
 namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
-const std::string HASH_VERSION = "1";
+const std::string HASH_VERSION = "2";
 
 // When cl.exe is started from Visual Studio, it explicitly sends certain output to the IDE
 // process. This prevents capturing output otherwise written to stderr or stdout. The
@@ -174,7 +174,30 @@ std::string get_pch_file(const string_list_t& args) {
   return file::change_extension(file::resolve_path(*src), ".pch");
 }
 
-string_list_t make_preprocessor_cmd(const string_list_t& args, bool use_direct_mode) {
+bool has_show_includes(const string_list_t& args) {
+  for (const auto& arg : args) {
+    if (arg_equals(arg, "showIncludes")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Remove "Note: including file:" lines from a captured stdout string. These lines embed absolute
+// workspace paths and must not be stored verbatim in the cache.
+std::string strip_show_includes_output(const std::string& str) {
+  constexpr char INCPATH_LINE[] = "Note: including file:";
+  string_list_t lines(str, "\n");
+  string_list_t filtered;
+  for (const auto& line : lines) {
+    if (line.find(INCPATH_LINE) == std::string::npos) {
+      filtered += line;
+    }
+  }
+  return filtered.join("\n");
+}
+
+string_list_t make_preprocessor_cmd(const string_list_t& args) {
   string_list_t preprocess_args;
   std::string source_file;
 
@@ -192,7 +215,8 @@ string_list_t make_preprocessor_cmd(const string_list_t& args, bool use_direct_m
     }
     if (arg_equals(arg, "c") || arg_starts_with(arg, "Fo") || arg_equals(arg, "C") ||
         arg_equals(arg, "E") || arg_equals(arg, "EP") || arg_equals(arg, "-") ||
-        arg_starts_with(arg, "Yc") || arg_starts_with(arg, "Yu") || arg_starts_with(arg, "Fp")) {
+        arg_starts_with(arg, "Yc") || arg_starts_with(arg, "Yu") || arg_starts_with(arg, "Fp") ||
+        arg_equals(arg, "showIncludes")) {
       continue;
     }
     if (arg_equals(arg, "Z7") || arg_equals(arg, "Zi") || arg_equals(arg, "ZI")) {
@@ -219,10 +243,8 @@ string_list_t make_preprocessor_cmd(const string_list_t& args, bool use_direct_m
     preprocess_args += std::string("/E");
   }
 
-  if (use_direct_mode) {
-    // Add argument for listing include files (used for direct mode).
-    preprocess_args += std::string("/showIncludes");
-  }
+  // Add argument for listing include files (used for direct mode and for cache hit regeneration).
+  preprocess_args += std::string("/showIncludes");
 
   // Add source file to the end of the command line.
   if (source_file.empty()) {
@@ -457,29 +479,47 @@ std::string msvc_wrapper_t::preprocess_source() {
   scoped_unset_env_t scoped_off(ENV_VS_OUTPUT_REDIRECTION);
 
   // Run the preprocessor step.
-  const auto preprocessor_args = make_preprocessor_cmd(m_args, m_active_capabilities.direct_mode());
+  const auto preprocessor_args = make_preprocessor_cmd(m_args);
   auto result = sys::run(preprocessor_args);
   if (result.return_code != 0) {
     throw std::runtime_error("Preprocessing command was unsuccessful.");
   }
 
-  if (m_active_capabilities.direct_mode()) {
-    // Collect all the input files. They are reported in std_err.
-    m_implicit_input_files = get_include_files(result.std_err);
-  }
+  // Collect all the include files. They are reported in std_err.
+  m_implicit_input_files = get_include_files(result.std_err);
 
   // Return the preprocessed file (from stdout).
   return result.std_out;
 }
 
-string_list_t msvc_wrapper_t::get_implicit_input_files() {
-  return m_implicit_input_files;
+void msvc_wrapper_t::finalize_after_hit() {
+  if (!has_show_includes(m_args)) {
+    return;
+  }
+
+  // Re-emit "Note: including file:" lines with the correct paths for the current workspace.
+  // The cached stdout has these lines stripped (see run_for_miss), so we regenerate them here
+  // from m_implicit_input_files which always reflects the actual current include paths.
+  std::string output;
+  for (const auto& include : m_implicit_input_files) {
+    output += "Note: including file: " + include + "\n";
+  }
+  sys::print_raw_stdout(output);
 }
 
 sys::run_result_t msvc_wrapper_t::run_for_miss() {
   // Capture printed source file name (stdout) in cache entry.
   scoped_unset_env_t scoped_off(ENV_VS_OUTPUT_REDIRECTION);
-  return program_wrapper_t::run_for_miss();
+  auto result = program_wrapper_t::run_for_miss();
+
+  if (has_show_includes(m_args)) {
+    // Strip "Note: including file:" lines from the stdout before caching. These lines embed
+    // absolute paths from the current workspace and would be incorrect when replayed in a
+    // different workspace. They are regenerated on cache hit by finalize_after_hit() instead.
+    result.std_out = strip_show_includes_output(result.std_out);
+  }
+
+  return result;
 }
 
 }  // namespace bcache
