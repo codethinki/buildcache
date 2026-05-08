@@ -51,6 +51,10 @@ public:
   /// m_unresolved_args if this method needs to inspect the arguments.
   virtual bool can_handle_command() = 0;
 
+  const std::string& wrapper_name() const {
+    return m_name;
+  }
+
 protected:
   /// @brief A helper class for managing wrapper capabilities.
   class capabilities_t {
@@ -77,7 +81,9 @@ protected:
   };
 
   // This constructor is called by derived classes.
-  program_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args);
+  program_wrapper_t(const file::exe_path_t& exe_path,
+                    const string_list_t& args,
+                    const std::string& name = "");
 
   /// @brief Resolve arguments on the command line.
   ///
@@ -188,6 +194,8 @@ private:
   std::string get_program_id_cached();
 
   cache_t m_cache;
+
+  const std::string m_name;
 };
 }  // namespace bcache
 

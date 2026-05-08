@@ -631,7 +631,7 @@ bool lua_wrapper_t::runner_t::call(const std::string& func) {
 lua_wrapper_t::lua_wrapper_t(const file::exe_path_t& exe_path,
                              const string_list_t& args,
                              const std::string& lua_script_path)
-    : program_wrapper_t(exe_path, args),
+    : program_wrapper_t(exe_path, args, file::get_file_part(lua_script_path)),
       m_runner(lua_script_path, m_unresolved_args, m_args, m_implicit_input_files) {
 }
 

@@ -244,7 +244,7 @@ void panic(const std::string& crate_name, const std::string& message) {
 // See: https://github.com/mozilla/sccache/tree/main?tab=readme-ov-file#known-caveats
 // and https://github.com/mozilla/sccache/blob/main/docs/Rust.md
 rust_wrapper_t::rust_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
-    : program_wrapper_t(exe_path, args) {
+    : program_wrapper_t(exe_path, args, "rust") {
 }
 
 // Check if we can handle caching the current command.

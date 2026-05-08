@@ -268,6 +268,21 @@ std::unique_ptr<bcache::program_wrapper_t> find_suitable_wrapper(
   std::exit(return_code);
 }
 
+[[noreturn]] void zero_wrapper_or_session_stats_and_exit() {
+  int return_code = 0;
+  try {
+    bcache::local_cache_t cache;
+    cache.zero_wrapper_or_session_stats();
+  } catch (const std::exception& e) {
+    std::cerr << "*** Unexpected error: " << e.what() << "\n";
+    return_code = 1;
+  } catch (...) {
+    std::cerr << "*** Unexpected error.\n";
+    return_code = 1;
+  }
+  std::exit(return_code);
+}
+
 [[noreturn]] void print_version_and_exit() {
   // Print the BuildCache version.
   std::cout << "BuildCache version " << BUILDCACHE_VERSION_STRING << "\n"
@@ -396,6 +411,7 @@ std::unique_ptr<bcache::program_wrapper_t> find_suitable_wrapper(
 
         // Run the wrapper, if any.
         if (wrapper) {
+          bcache::config::init_wrapper_name(wrapper->wrapper_name());
           was_wrapped = wrapper->handle_command(return_code);
         } else {
           bcache::debug::log(bcache::debug::INFO)
@@ -467,9 +483,13 @@ void print_help(const char* program_name) {
   std::cout << "\n";
   std::cout << "Commands:\n";
   std::cout << "    -C, --clear           clear the local cache (except configuration)\n";
-  std::cout << "    -s, --show-stats      show statistics summary\n";
+  std::cout << "    -s, --show-stats [PATTERN]\n";
+  std::cout << "                          show statistics summary\n";
+  std::cout << "                          optionally filter statistics by PATTERN\n";
   std::cout << "    -c, --show-config     show current configuration\n";
-  std::cout << "    -z, --zero-stats      zero statistics counters\n";
+  std::cout << "    -z, --zero-stats [PATTERN]\n";
+  std::cout << "                          zero statistics counters\n";
+  std::cout << "                          optionally zero statistics by PATTERN\n";
   std::cout << "    -H, --housekeeping    perform housekeeping duties\n";
   std::cout << "    -e, --edit-config     edit the configuration file\n";
   std::cout << "    -i, --inspect HASH[:FILE]\n";
@@ -550,11 +570,19 @@ int main(int argc, const char** argv) {
   if (compare_arg(arg_str, "-C", "--clear")) {
     clear_cache_and_exit();
   } else if (compare_arg(arg_str, "-s", "--show-stats")) {
+    if ((arg_pos + 1) < argc && argv[arg_pos + 1][0] != '-') {
+      bcache::config::init_stats_filter(argv[arg_pos + 1]);
+    }
     show_stats_and_exit();
   } else if (compare_arg(arg_str, "-c", "--show-config")) {
     show_config_and_exit();
   } else if (compare_arg(arg_str, "-z", "--zero-stats")) {
-    zero_stats_and_exit();
+    if ((arg_pos + 1) < argc && argv[arg_pos + 1][0] != '-') {
+      bcache::config::init_stats_filter(argv[arg_pos + 1]);
+      zero_wrapper_or_session_stats_and_exit();
+    } else {
+      zero_stats_and_exit();
+    }
   } else if (compare_arg(arg_str, "-H", "--housekeeping")) {
     perform_housekeeping_and_exit();
   } else if (compare_arg(arg_str, "-V", "--version")) {

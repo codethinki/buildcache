@@ -56,8 +56,10 @@ program_wrapper_t::capabilities_t::capabilities_t(const string_list_t& cap_strin
   }
 }
 
-program_wrapper_t::program_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
-    : m_exe_path(exe_path), m_unresolved_args(args) {
+program_wrapper_t::program_wrapper_t(const file::exe_path_t& exe_path,
+                                     const string_list_t& args,
+                                     const std::string& name)
+    : m_exe_path(exe_path), m_unresolved_args(args), m_name(name) {
 }
 
 bool program_wrapper_t::handle_command(int& return_code) {

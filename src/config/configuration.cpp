@@ -19,14 +19,17 @@
 
 #include <config/configuration.hpp>
 
+#include <base/debug_utils.hpp>
 #include <base/env_utils.hpp>
 #include <base/file_utils.hpp>
 
 #include <cjson/cJSON.h>
 
 #include <algorithm>
+#include <regex>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 
 namespace bcache {
 namespace {
@@ -80,6 +83,11 @@ std::string s_s3_access;
 std::string s_s3_secret;
 int32_t s_s3_signature_version;
 bool s_terminate_on_miss;
+std::string s_wrapper_name;
+bool s_has_wrapper_name;
+std::string s_session_id;
+bool s_has_session_id;
+std::regex s_stats_filter;
 
 std::string to_lower(const std::string& str) {
   std::string str_lower(str.size(), ' ');
@@ -166,6 +174,11 @@ void set_defaults() noexcept {
   s_s3_secret = std::string();
   s_s3_signature_version = DEFAULT_S3_SIGNATURE_VERSION;
   s_terminate_on_miss = false;
+  s_wrapper_name = std::string();
+  s_has_wrapper_name = false;
+  s_session_id = std::string();
+  s_has_session_id = false;
+  s_stats_filter = std::regex("", std::regex_constants::egrep);
 }
 
 void load_from_file(const std::string& file_name) {
@@ -678,6 +691,14 @@ void init(const char* bcache_dir) {
       }
     }
 
+    {
+      const env_var_t env("BUILDCACHE_STAT_ID");
+      if (env) {
+        s_session_id = "session/" + env.as_string();
+        s_has_session_id = !s_session_id.empty();
+      }
+    }
+
     // We also look for Lua files in the cache root dir (i.e. ${BUILDCACHE_DIR}/lua).
     // Note: We give the default Lua path the lowest priority.
     s_lua_paths += file::append_path(s_dir, "lua");
@@ -810,6 +831,41 @@ int32_t s3_signature_version() {
 
 bool terminate_on_miss() {
   return s_terminate_on_miss;
+}
+
+void init_wrapper_name(const std::string& wrapper_name) {
+  s_wrapper_name = "wrapper/" + wrapper_name;
+  s_has_wrapper_name = !wrapper_name.empty();
+}
+
+const std::string& wrapper_name() {
+  return s_wrapper_name;
+}
+
+bool has_wrapper_name() {
+  return s_has_wrapper_name;
+}
+
+const std::string& session_id() {
+  return s_session_id;
+}
+
+bool has_session_id() {
+  return s_has_session_id;
+}
+
+void init_stats_filter(const std::string& filter) {
+  try {
+    auto re = std::regex(std::regex_replace(filter, std::regex("^^(['\"])(.*)\1$$"), "$2"),
+                         std::regex_constants::egrep);
+    s_stats_filter = std::move(re);
+  } catch (...) {
+    debug::log(debug::ERROR) << "bad regular expression";
+  }
+}
+
+const std::regex& stats_filter() {
+  return s_stats_filter;
 }
 
 }  // namespace config
