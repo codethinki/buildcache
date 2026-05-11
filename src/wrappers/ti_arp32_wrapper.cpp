@@ -26,7 +26,7 @@
 
 namespace bcache {
 ti_arp32_wrapper_t::ti_arp32_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
-    : ti_common_wrapper_t(exe_path, args) {
+    : ti_common_wrapper_t(exe_path, args, "ti_arp32") {
 }
 
 bool ti_arp32_wrapper_t::can_handle_command() {

@@ -67,7 +67,7 @@ std::string extract_version_info(const std::string& version_str) {
 }  // namespace
 
 ghs_wrapper_t::ghs_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
-    : gcc_wrapper_t(exe_path, args) {
+    : gcc_wrapper_t(exe_path, args, "ghs") {
 }
 
 string_list_t ghs_wrapper_t::get_include_files(const std::string& std_err) const {

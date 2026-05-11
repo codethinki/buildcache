@@ -232,18 +232,19 @@ end
 
 function can_handle_command ()
   -- Is this a recognised GCC/Clang-compatible compiler?
-  local cmd = bcache.get_file_part(m_unresolved_args[1]):lower()
+  local exe_path = m_unresolved_args[1]
+  local cmd = bcache.get_file_part(exe_path):lower()
 
   -- gcc / g++
   if cmd:find("gcc", 1, true) or cmd:find("g++", 1, true) then
     return true
   end
 
-  -- clang / clang++ / clang-N / clang++-N  (but NOT clang-tidy, clang-cl, …)
-  -- Pattern: optional prefix, then "clang", optionally "++"/"-cpp",
-  --          optionally a version suffix like "-5" or "-6.0".
-  if cmd:match("^.*clang(%+%+|%-cpp)?%-%d") or
-     cmd:match("^.*clang(%+%+)?(%.exe)?$") or
+  -- clang / clang++ / clang-N / clang++-N / clang-cpp  (but NOT clang-tidy, clang-cl, …)
+  if cmd:match("^.*clang%+*$") or        -- clang, clang++
+     cmd:match("^.*clang%+*%.exe$") or   -- clang.exe, clang++.exe
+     cmd:match("^.*clang%+*%-%d") or     -- clang-5, clang++-6.0
+     cmd:match("^.*clang%-cpp") or       -- clang-cpp, clang-cpp-14
      cmd == "clang-target-wrapper.sh" then
     return true
   end
@@ -255,7 +256,7 @@ function can_handle_command ()
     return true
   end
 
-  error("Not a recognised GCC/Clang compiler: " .. m_args[1])
+  error("Not a recognised GCC/Clang compiler: " .. exe_path)
 end
 
 function resolve_args ()

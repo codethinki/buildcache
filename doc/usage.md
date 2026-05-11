@@ -188,22 +188,22 @@ project. To be able to handle this, the following might be required:
 
 Run `buildcache --show-stats` to display cache hit/miss counters. In addition
 to the overall totals, statistics are tracked separately per wrapper type (e.g.
-`rust`, `lua-gcc`) and per session ID (see `BUILDCACHE_STAT_ID` in
+`rust`, `lua-gcc`) and per session stat ID (see `BUILDCACHE_STAT_ID` in
 [configuration](configuration.md)).
 
 ### Filtering the output
 
 Both `--show-stats` and `--zero-stats` accept an optional `PATTERN` argument,
 an [ERE](https://www.gnu.org/software/grep/manual/grep.html#Regular-Expressions)
-regular expression matched against session IDs and wrapper names. Only entries
+regular expression matched against stat IDs and wrapper names. Only entries
 whose name matches the pattern are shown or cleared; overall totals are always
 included.
 
 ```bash
-# Show stats only for entries matching "rust" or the session "ci-build"
+# Show stats only for entries matching "rust" or the stat ID "ci-build"
 buildcache --show-stats 'rust|ci-build'
 
-# Zero only the stats accumulated under session ID "my-feature-branch"
+# Zero only the stats accumulated under stat ID "my-feature-branch"
 buildcache --zero-stats my-feature-branch
 ```
 

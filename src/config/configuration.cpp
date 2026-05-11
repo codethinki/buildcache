@@ -85,8 +85,8 @@ int32_t s_s3_signature_version;
 bool s_terminate_on_miss;
 std::string s_wrapper_name;
 bool s_has_wrapper_name;
-std::string s_session_id;
-bool s_has_session_id;
+std::string s_stat_id;
+bool s_has_stat_id;
 std::regex s_stats_filter;
 
 std::string to_lower(const std::string& str) {
@@ -176,8 +176,8 @@ void set_defaults() noexcept {
   s_terminate_on_miss = false;
   s_wrapper_name = std::string();
   s_has_wrapper_name = false;
-  s_session_id = std::string();
-  s_has_session_id = false;
+  s_stat_id = std::string();
+  s_has_stat_id = false;
   s_stats_filter = std::regex("", std::regex_constants::egrep);
 }
 
@@ -400,6 +400,14 @@ void load_from_file(const std::string& file_name) {
     const auto* node = cJSON_GetObjectItemCaseSensitive(root, "s3_signature_version");
     if ((cJSON_IsString(node) != 0) && node->valuestring != nullptr) {
       s_s3_signature_version = static_cast<int32_t>(node->valueint);
+    }
+  }
+
+  {
+    const auto* node = cJSON_GetObjectItemCaseSensitive(root, "stat_id");
+    if ((cJSON_IsString(node) != 0) && node->valuestring != nullptr) {
+      s_stat_id = std::string(node->valuestring);
+      s_has_stat_id = !s_stat_id.empty();
     }
   }
 
@@ -685,17 +693,17 @@ void init(const char* bcache_dir) {
     }
 
     {
-      const env_var_t env("BUILDCACHE_TERMINATE_ON_MISS");
+      const env_var_t env("BUILDCACHE_STAT_ID");
       if (env) {
-        s_terminate_on_miss = env.as_bool();
+        s_stat_id = env.as_string();
+        s_has_stat_id = !s_stat_id.empty();
       }
     }
 
     {
-      const env_var_t env("BUILDCACHE_STAT_ID");
+      const env_var_t env("BUILDCACHE_TERMINATE_ON_MISS");
       if (env) {
-        s_session_id = "session/" + env.as_string();
-        s_has_session_id = !s_session_id.empty();
+        s_terminate_on_miss = env.as_bool();
       }
     }
 
@@ -834,7 +842,7 @@ bool terminate_on_miss() {
 }
 
 void init_wrapper_name(const std::string& wrapper_name) {
-  s_wrapper_name = "wrapper/" + wrapper_name;
+  s_wrapper_name = wrapper_name;
   s_has_wrapper_name = !wrapper_name.empty();
 }
 
@@ -846,12 +854,12 @@ bool has_wrapper_name() {
   return s_has_wrapper_name;
 }
 
-const std::string& session_id() {
-  return s_session_id;
+const std::string& stat_id() {
+  return s_stat_id;
 }
 
-bool has_session_id() {
-  return s_has_session_id;
+bool has_stat_id() {
+  return s_has_stat_id;
 }
 
 void init_stats_filter(const std::string& filter) {

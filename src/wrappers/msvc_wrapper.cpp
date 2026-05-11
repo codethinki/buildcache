@@ -285,8 +285,10 @@ string_list_t get_include_files(const std::string& std_err) {
 }
 }  // namespace
 
-msvc_wrapper_t::msvc_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
-    : program_wrapper_t(exe_path, args) {
+msvc_wrapper_t::msvc_wrapper_t(const file::exe_path_t& exe_path,
+                               const string_list_t& args,
+                               const std::string& name)
+    : program_wrapper_t(exe_path, args, name) {
 }
 
 void msvc_wrapper_t::resolve_args() {

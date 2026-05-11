@@ -161,11 +161,11 @@ const std::string& wrapper_name();
 /// @returns true if the current invocation is for a wrapper with a name.
 bool has_wrapper_name();
 
-/// @returns session id for stat partitioning.
-const std::string& session_id();
+/// @returns stat id for stat partitioning.
+const std::string& stat_id();
 
 /// @returns true if the current invocation should partition stats.
-bool has_session_id();
+bool has_stat_id();
 
 /// @brief Set the stats filter (substring match against wrapper and session names).
 /// @param filter Comma-separated list of filter terms.

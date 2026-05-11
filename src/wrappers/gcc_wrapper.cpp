@@ -192,8 +192,10 @@ bool gcc_wrapper_t::is_source_file(const std::string& arg) {
   return ((ext == ".cpp") || (ext == ".cc") || (ext == ".cxx") || (ext == ".c"));
 }
 
-gcc_wrapper_t::gcc_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
-    : program_wrapper_t(exe_path, args) {
+gcc_wrapper_t::gcc_wrapper_t(const file::exe_path_t& exe_path,
+                             const string_list_t& args,
+                             const std::string& name)
+    : program_wrapper_t(exe_path, args, name) {
 }
 
 void gcc_wrapper_t::resolve_args() {

@@ -127,7 +127,7 @@ string_list_t cppcheck_wrapper_t::arg_pair_t::get() const {
 }
 
 cppcheck_wrapper_t::cppcheck_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
-    : program_wrapper_t(exe_path, args) {
+    : program_wrapper_t(exe_path, args, "cppcheck") {
 }
 
 void cppcheck_wrapper_t::parse_arguments() {

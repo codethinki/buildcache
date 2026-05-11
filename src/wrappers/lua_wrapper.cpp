@@ -20,6 +20,7 @@
 #include <wrappers/lua_wrapper.hpp>
 
 #include <base/debug_utils.hpp>
+#include <base/unicode_utils.hpp>
 #include <config/configuration.hpp>
 #include <sys/perf_utils.hpp>
 #include <sys/sys_utils.hpp>
@@ -38,6 +39,13 @@ extern "C" {
 
 namespace bcache {
 namespace {
+// Derive a wrapper name for a Lua wrapper script.
+std::string derive_wrapper_name(const std::string& lua_script_path) {
+  // Note: For performance reasons we do not want to do any file I/O here (e.g. to read metadata
+  // from the script), so we base the wrapper name entirely on the file name.
+  return "lua:" + file::get_file_part(lua_script_path);
+}
+
 int panic_handler(lua_State* state) {
   debug::log(debug::FATAL) << "Unprotected error in call to Lua API (" << lua_tostring(state, -1)
                            << ")";
@@ -631,7 +639,7 @@ bool lua_wrapper_t::runner_t::call(const std::string& func) {
 lua_wrapper_t::lua_wrapper_t(const file::exe_path_t& exe_path,
                              const string_list_t& args,
                              const std::string& lua_script_path)
-    : program_wrapper_t(exe_path, args, file::get_file_part(lua_script_path)),
+    : program_wrapper_t(exe_path, args, derive_wrapper_name(lua_script_path)),
       m_runner(lua_script_path, m_unresolved_args, m_args, m_implicit_input_files) {
 }
 

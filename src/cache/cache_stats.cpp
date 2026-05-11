@@ -50,6 +50,15 @@ struct JSON_Deleter {
     }
   }
 };
+
+std::string stat_id_key(const std::string& stat_id) {
+  return "session/" + stat_id;
+}
+
+std::string wrapper_name_key(const std::string& wrapper_name) {
+  return "wrapper/" + wrapper_name;
+}
+
 }  // namespace
 
 using JSONPtr = std::unique_ptr<cJSON, JSON_Deleter>;
@@ -168,11 +177,11 @@ void stats_t::dump(std::ostream& os, const std::string& prefix) const {
 }
 
 cache_stats_t::cache_stats_t(stats_t stats) : m_overall_stats(stats) {
-  if (bcache::config::has_session_id()) {
-    m_detailed_stats[bcache::config::session_id()] = stats;
+  if (bcache::config::has_stat_id()) {
+    m_detailed_stats[stat_id_key(bcache::config::stat_id())] = stats;
   }
   if (bcache::config::has_wrapper_name()) {
-    m_detailed_stats[bcache::config::wrapper_name()] = stats;
+    m_detailed_stats[wrapper_name_key(bcache::config::wrapper_name())] = stats;
   }
 }
 
