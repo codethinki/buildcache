@@ -83,7 +83,7 @@ protected:
   // This constructor is called by derived classes.
   program_wrapper_t(const file::exe_path_t& exe_path,
                     const string_list_t& args,
-                    const std::string& name = "");
+                    const std::string& name);
 
   /// @brief Resolve arguments on the command line.
   ///

@@ -31,7 +31,7 @@ const std::string HASH_VERSION = "1";
 }  // namespace
 
 clang_cl_wrapper_t::clang_cl_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
-    : msvc_wrapper_t(exe_path, args) {
+    : msvc_wrapper_t(exe_path, args, "clang-cl") {
 }
 
 bool clang_cl_wrapper_t::can_handle_command() {

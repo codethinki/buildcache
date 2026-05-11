@@ -32,7 +32,7 @@ const std::string HASH_VERSION = "1";
 }  // namespace
 
 qcc_wrapper_t::qcc_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args)
-    : gcc_wrapper_t(exe_path, args) {
+    : gcc_wrapper_t(exe_path, args, "qcc") {
 }
 
 bool qcc_wrapper_t::can_handle_command() {

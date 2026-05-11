@@ -29,7 +29,7 @@ namespace bcache {
 
 ccc_analyzer_wrapper_t::ccc_analyzer_wrapper_t(const file::exe_path_t& exe_path,
                                                const string_list_t& args)
-    : gcc_wrapper_t(exe_path, args), m_tmp_report_dir(file::get_temp_dir(), "") {
+    : gcc_wrapper_t(exe_path, args, "ccc_analyzer"), m_tmp_report_dir(file::get_temp_dir(), "") {
 }
 
 bool ccc_analyzer_wrapper_t::can_handle_command() {

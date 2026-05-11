@@ -26,7 +26,9 @@ namespace bcache {
 /// @brief A program wrapper MS Visual Studio.
 class msvc_wrapper_t : public program_wrapper_t {
 public:
-  msvc_wrapper_t(const file::exe_path_t& exe_path, const string_list_t& args);
+  msvc_wrapper_t(const file::exe_path_t& exe_path,
+                 const string_list_t& args,
+                 const std::string& name = "msvc");
 
   bool can_handle_command() override;
 
