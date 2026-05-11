@@ -168,8 +168,8 @@ void stats_t::dump(std::ostream& os, const std::string& prefix) const {
 }
 
 cache_stats_t::cache_stats_t(stats_t stats) : m_overall_stats(stats) {
-  if (bcache::config::has_session_id()) {
-    m_detailed_stats[bcache::config::session_id()] = stats;
+  if (bcache::config::has_stat_id()) {
+    m_detailed_stats[bcache::config::stat_id()] = stats;
   }
   if (bcache::config::has_wrapper_name()) {
     m_detailed_stats[bcache::config::wrapper_name()] = stats;

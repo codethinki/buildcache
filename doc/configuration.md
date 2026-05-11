@@ -38,7 +38,7 @@ The following options control the behavior of BuildCache:
 | `BUILDCACHE_S3_ACCESS` | `s3_access` | S3 access key (will fallback to AWS_ACCESS_KEY_ID) | None |
 | `BUILDCACHE_S3_SECRET` | `s3_secret` | S3 secret key (will fallback to AWS_SECRET_ACCESS_KEY) | None |
 | `BUILDCACHE_S3_SIGNATURE_VERSION` | `s3_signature_version` | Use S3 signature version v2 (2) or v4 (4) | 4 |
-| `BUILDCACHE_STAT_ID` | - | Session ID for per-session statistics partitioning | None |
+| `BUILDCACHE_STAT_ID` | - | Stat ID for per-session statistics partitioning | None |
 | `BUILDCACHE_TERMINATE_ON_MISS` | `terminate_on_miss` | Stop building if not found entry in a cache | false |
 
 Note: Currently, only the TI C6x back end supports the `cache_link_commands`
@@ -197,8 +197,8 @@ effectively abandon the previous cache output.
 ## BUILDCACHE_STAT_ID
 
 Set `BUILDCACHE_STAT_ID` to a non-empty string to attribute cache lookups to a
-named session. Statistics are accumulated separately for each distinct session
-ID, making it easy to compare hit rates across different build configurations or
+named stat ID. Statistics are accumulated separately for each distinct stat ID,
+making it easy to compare hit rates across different build configurations or
 CI jobs that share the same cache directory.
 
 ```bash
