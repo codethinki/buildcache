@@ -495,45 +495,66 @@ void open_in_default_editor(const std::string& path) {
   if (pid == 0) {
     bool started_editor = false;
 
+    // Prefer the user-configured editor via $VISUAL or $EDITOR (POSIX standard).
+    if (!started_editor) {
+      const auto env_visual = get_env("VISUAL");
+      if (!env_visual.empty() && try_start_editor(env_visual, path)) {
+        started_editor = true;
+      }
+    }
+    if (!started_editor) {
+      const auto env_editor = get_env("EDITOR");
+      if (!env_editor.empty() && try_start_editor(env_editor, path)) {
+        started_editor = true;
+      }
+    }
+
 #if defined(__APPLE__) && defined(__MACH__)
-    // For macOS we try "open" first.
+    // For macOS we try "open".
     if (try_start_editor("open", path)) {
       started_editor = true;
     }
 #endif
 
-    // Try an X11 based GUI editor.
-    if (!started_editor) {
-      if (env_defined("DISPLAY")) {
-        if (try_start_editor("xdg-open", path)) {
-          started_editor = true;
-        } else if (try_start_editor("gvfs-open", path)) {
-          started_editor = true;
-        } else if (try_start_editor("kde-open", path)) {
-          started_editor = true;
-        }
-      }
-    }
-
-    // Fall back to the user configured console editor.
+    // Try sensible-editor (a Debian/Ubuntu wrapper that tries to detect a suitable editor).
     if (!started_editor) {
       if (try_start_editor("sensible-editor", path)) {
         started_editor = true;
       }
-      if (!started_editor) {
-        const auto env_editor = get_env("EDITOR");
-        if (!env_editor.empty() && try_start_editor(env_editor, path)) {
+    }
+
+    // Try known text editors.
+    if (!started_editor) {
+      // If we have a display, try GUI editors.
+      if (env_defined("DISPLAY") || env_defined("WAYLAND_DISPLAY")) {
+        if (try_start_editor("gnome-text-editor", path)) {
+          started_editor = true;
+        } else if (try_start_editor("gedit", path)) {
+          started_editor = true;
+        } else if (try_start_editor("kate", path)) {
+          started_editor = true;
+        } else if (try_start_editor("mousepad", path)) {
+          started_editor = true;
+        } else if (try_start_editor("xed", path)) {
+          started_editor = true;
+        } else if (try_start_editor("pluma", path)) {
+          started_editor = true;
+        } else if (try_start_editor("leafpad", path)) {
+          started_editor = true;
+        } else if (try_start_editor("subl", path)) {
           started_editor = true;
         }
       }
-      if (!started_editor) {
-        if (try_start_editor("nano", path)) {
-          started_editor = true;
-        } else if (try_start_editor("vim", path)) {
-          started_editor = true;
-        } else if (try_start_editor("vi", path)) {
-          started_editor = true;
-        }
+
+      // Fall back to common terminal editors.
+      if (try_start_editor("nano", path)) {
+        started_editor = true;
+      } else if (try_start_editor("vim", path)) {
+        started_editor = true;
+      } else if (try_start_editor("vi", path)) {
+        started_editor = true;
+      } else if (try_start_editor("emacs", path)) {
+        started_editor = true;
       }
     }
 
