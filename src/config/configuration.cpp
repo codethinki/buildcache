@@ -404,6 +404,14 @@ void load_from_file(const std::string& file_name) {
   }
 
   {
+    const auto* node = cJSON_GetObjectItemCaseSensitive(root, "stat_id");
+    if ((cJSON_IsString(node) != 0) && node->valuestring != nullptr) {
+      s_stat_id = std::string(node->valuestring);
+      s_has_stat_id = !s_stat_id.empty();
+    }
+  }
+
+  {
     const auto* node = cJSON_GetObjectItemCaseSensitive(root, "terminate_on_miss");
     if (cJSON_IsBool(node) != 0) {
       s_terminate_on_miss = (cJSON_IsTrue(node) != 0);
