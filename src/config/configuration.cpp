@@ -685,17 +685,17 @@ void init(const char* bcache_dir) {
     }
 
     {
-      const env_var_t env("BUILDCACHE_TERMINATE_ON_MISS");
+      const env_var_t env("BUILDCACHE_STAT_ID");
       if (env) {
-        s_terminate_on_miss = env.as_bool();
+        s_stat_id = env.as_string();
+        s_has_stat_id = !s_stat_id.empty();
       }
     }
 
     {
-      const env_var_t env("BUILDCACHE_STAT_ID");
+      const env_var_t env("BUILDCACHE_TERMINATE_ON_MISS");
       if (env) {
-        s_stat_id = "session/" + env.as_string();
-        s_has_stat_id = !s_stat_id.empty();
+        s_terminate_on_miss = env.as_bool();
       }
     }
 
@@ -834,7 +834,7 @@ bool terminate_on_miss() {
 }
 
 void init_wrapper_name(const std::string& wrapper_name) {
-  s_wrapper_name = "wrapper/" + wrapper_name;
+  s_wrapper_name = wrapper_name;
   s_has_wrapper_name = !wrapper_name.empty();
 }
 
