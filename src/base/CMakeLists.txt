@@ -32,6 +32,8 @@ set(BASE_SRC
   hasher.hpp
   hmac.cpp
   hmac.hpp
+  invocation_context.cpp
+  invocation_context.hpp
   sha1.cpp
   sha1.hpp
   sha256.cpp
@@ -65,6 +67,10 @@ buildcache_add_test(NAME file_lock_test
 
 buildcache_add_test(NAME file_utils_test
                     SOURCES file_utils_test.cpp
+                    LIBRARIES base)
+
+buildcache_add_test(NAME invocation_context_test
+                    SOURCES invocation_context_test.cpp
                     LIBRARIES base)
 
 buildcache_add_test(NAME hasher_test

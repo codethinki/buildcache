@@ -18,6 +18,7 @@
 //--------------------------------------------------------------------------------------------------
 
 #include <base/debug_utils.hpp>
+#include <base/invocation_context.hpp>
 #include <base/string_list.hpp>
 #include <base/unicode_utils.hpp>
 #include <cache/local_cache.hpp>
@@ -412,7 +413,7 @@ std::unique_ptr<bcache::program_wrapper_t> find_suitable_wrapper(
 
         // Run the wrapper, if any.
         if (wrapper) {
-          bcache::config::init_wrapper_name(wrapper->wrapper_name());
+          bcache::invocation::set_wrapper_name(wrapper->wrapper_name());
           was_wrapped = wrapper->handle_command(return_code);
         } else {
           bcache::debug::log(bcache::debug::INFO)
@@ -572,14 +573,14 @@ int main(int argc, const char** argv) {
     clear_cache_and_exit();
   } else if (compare_arg(arg_str, "-s", "--show-stats")) {
     if ((arg_pos + 1) < argc && argv[arg_pos + 1][0] != '-') {
-      bcache::config::init_stats_filter(argv[arg_pos + 1]);
+      bcache::invocation::set_stats_filter(argv[arg_pos + 1]);
     }
     show_stats_and_exit();
   } else if (compare_arg(arg_str, "-c", "--show-config")) {
     show_config_and_exit();
   } else if (compare_arg(arg_str, "-z", "--zero-stats")) {
     if ((arg_pos + 1) < argc && argv[arg_pos + 1][0] != '-') {
-      bcache::config::init_stats_filter(argv[arg_pos + 1]);
+      bcache::invocation::set_stats_filter(argv[arg_pos + 1]);
       zero_wrapper_or_session_stats_and_exit();
     } else {
       zero_stats_and_exit();
