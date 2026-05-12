@@ -19,6 +19,7 @@
 
 #include <base/debug_utils.hpp>
 #include <base/file_utils.hpp>
+#include <base/invocation_context.hpp>
 #include <config/configuration.hpp>
 
 #include <cache/cache_stats.hpp>
@@ -180,8 +181,8 @@ cache_stats_t::cache_stats_t(stats_t stats) : m_overall_stats(stats) {
   if (bcache::config::has_stat_id()) {
     m_detailed_stats[stat_id_key(bcache::config::stat_id())] = stats;
   }
-  if (bcache::config::has_wrapper_name()) {
-    m_detailed_stats[wrapper_name_key(bcache::config::wrapper_name())] = stats;
+  if (bcache::invocation::has_wrapper_name()) {
+    m_detailed_stats[wrapper_name_key(bcache::invocation::wrapper_name())] = stats;
   }
 }
 
@@ -270,7 +271,7 @@ bool cache_stats_t::to_file(const std::string& path) const noexcept {
 void cache_stats_t::clear_wrapper_or_session() {
   std::vector<std::string> entries;
   for (const auto& entry : m_detailed_stats) {
-    if (std::regex_match(entry.first, bcache::config::stats_filter())) {
+    if (std::regex_match(entry.first, bcache::invocation::stats_filter())) {
       entries.push_back(entry.first);
     }
   }
@@ -286,7 +287,7 @@ void cache_stats_t::dump(std::ostream& os, const std::string& prefix) const {
 
   std::vector<std::string> entries;
   for (const auto& entry : m_detailed_stats) {
-    if (std::regex_match(entry.first, bcache::config::stats_filter())) {
+    if (std::regex_match(entry.first, bcache::invocation::stats_filter())) {
       entries.push_back(entry.first);
     }
   }
