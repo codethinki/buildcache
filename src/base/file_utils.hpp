@@ -365,6 +365,11 @@ bool dir_exists(const std::string& path);
 /// @returns true if the file exists.
 bool file_exists(const std::string& path);
 
+/// @brief Check if a path refers to the platform's null device.
+/// @param path The path to check.
+/// @returns true for "/dev/null" (POSIX) or "NUL" (Windows, case-insensitive).
+bool is_null_device(const std::string& path);
+
 /// @brief Move a file from an old location to a new location.
 /// @param from_path The source file.
 /// @param to_path The destination file.
