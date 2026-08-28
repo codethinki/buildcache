@@ -1,4 +1,11 @@
 ---
+default:
+  retry:
+    max: 2
+    when:
+      - job_execution_timeout
+      - runner_system_failure
+
 workflow:
   name: "Build and test BuildCache"
   rules:
