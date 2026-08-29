@@ -25,6 +25,7 @@ System tests (requires a working build in `build/`, Linux only):
 ```bash
 test_scripts/run_file_lock_stresstest.sh
 test_scripts/build_with_buildcache.sh
+test_scripts/run_rust_wrapper_tests.sh
 ```
 
 ## Lint
