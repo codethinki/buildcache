@@ -318,6 +318,13 @@ expect_fallback() {
   before="$(compile_count)"
   run_buildcache X "${width}" false || fail "fallback run failed"
   [[ "$(compile_count)" -gt "${before}" ]] || fail "expected a fallback to the real compiler"
+  clear_outputs
+
+  # Repeating the invocation must compile again. A declined invocation is never cached, so it can
+  # never hit; merely missing the cache would have populated an entry that this run would find.
+  before="$(compile_count)"
+  run_buildcache X "${width}" false || fail "repeated fallback run failed"
+  [[ "$(compile_count)" -gt "${before}" ]] || fail "invocation was cached instead of declined"
   RUSTC_EXTRA_ARGS=()
   clear_outputs
 }
@@ -328,5 +335,89 @@ expect_fallback "An unknown option must fall back to the real compiler" 230 \
 # Incremental compilation emits an artifact tree that the wrapper neither enumerates nor restores.
 expect_fallback "Incremental compilation must fall back to the real compiler" 240 \
   -C "incremental=${WORK_DIR}/incremental"
+
+echo "Test: A changed native static library must not hit"
+
+# Two search directories, each holding a different libfoo.a. Only the contents of the resolved
+# library affect the result, so the wrapper has to find it and hash it.
+LIB_A="${WORK_DIR}/liba"
+LIB_B="${WORK_DIR}/libb"
+mkdir -p "${LIB_A}" "${LIB_B}"
+echo 'static library A' > "${LIB_A}/libfoo.a"
+echo 'static library B' > "${LIB_B}/libfoo.a"
+
+RUSTC_EXTRA_ARGS=(-L "native=${LIB_A}" -l static=foo)
+run_buildcache X 250 false || fail "population run failed"
+clear_outputs
+expect_hit X 251 true
+clear_outputs
+
+# Changing the contents of the resolved library must miss. The replacement has the same length and
+# the timestamp is restored, so this proves the content is hashed rather than the metadata.
+STAMP="${WORK_DIR}/stamp"
+touch -r "${LIB_A}/libfoo.a" "${STAMP}"
+echo 'static library C' > "${LIB_A}/libfoo.a"
+touch -r "${STAMP}" "${LIB_A}/libfoo.a"
+expect_miss X 252 true
+
+# Restoring the original contents must hit the original entry again.
+echo 'static library A' > "${LIB_A}/libfoo.a"
+expect_hit X 253 true
+clear_outputs
+
+echo "Test: The -L search order decides which static library is resolved"
+
+# A separate library, so that neither ordering can hit an entry populated by an earlier case. The
+# same -l request with the search directories in the opposite order resolves a different file, so
+# the two invocations must not share a cache entry.
+echo 'other library A' > "${LIB_A}/libbar.a"
+echo 'other library B' > "${LIB_B}/libbar.a"
+
+RUSTC_EXTRA_ARGS=(-L "native=${LIB_B}" -L "native=${LIB_A}" -l static=bar)
+run_buildcache X 260 false || fail "population run failed"
+clear_outputs
+expect_hit X 261 true
+clear_outputs
+
+RUSTC_EXTRA_ARGS=(-L "native=${LIB_A}" -L "native=${LIB_B}" -l static=bar)
+expect_miss X 262 true
+
+echo "Test: A -L order that resolves the same contents shares a cache entry"
+
+# The converse: -L is deliberately excluded from the canonical key, so two orderings that resolve
+# libraries with identical contents must share an entry rather than fragment the cache.
+echo 'same contents' > "${LIB_A}/libsame.a"
+echo 'same contents' > "${LIB_B}/libsame.a"
+
+RUSTC_EXTRA_ARGS=(-L "native=${LIB_A}" -L "native=${LIB_B}" -l static=same)
+run_buildcache X 265 false || fail "population run failed"
+clear_outputs
+RUSTC_EXTRA_ARGS=(-L "native=${LIB_B}" -L "native=${LIB_A}" -l static=same)
+expect_hit X 266 true
+clear_outputs
+
+echo "Test: A bare -L is equivalent to an explicit -L native="
+
+# Populate using the explicit kind, then assert the bare form hits the same entry.
+RUSTC_EXTRA_ARGS=(-L "native=${LIB_A}" -l static=foo)
+run_buildcache X 270 false || fail "population run failed"
+clear_outputs
+RUSTC_EXTRA_ARGS=(-L "${LIB_A}" -l static=foo)
+expect_hit X 271 true
+clear_outputs
+
+echo "Test: A -l static modifier does not change which library is resolved"
+
+# The modifiers affect linking, not resolution, so the library must still be found. The invocation
+# is not expected to hit the entry above, since "-l" is hashed as written.
+RUSTC_EXTRA_ARGS=(-L "native=${LIB_A}" -l "static:+whole-archive=foo")
+run_buildcache X 280 false || fail "population run failed"
+clear_outputs
+expect_hit X 281 true
+clear_outputs
+
+# An unresolvable static library must fall back rather than be cached without being hashed.
+expect_fallback "An unresolvable static library must fall back to the real compiler" 290 \
+  -L "native=${LIB_A}" -l static=nosuchlibrary
 
 echo "PASS"
