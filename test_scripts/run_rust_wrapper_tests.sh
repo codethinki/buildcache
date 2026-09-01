@@ -2,9 +2,13 @@
 # System tests for the Rust wrapper, using a fake rustc compiler shim.
 #
 # The shim implements just enough of the rustc command line interface for the wrapper to do its
-# job: -vV, --print=sysroot, --print file-names, --emit=dep-info and regular "compilation" (it
+# job: -vV, --print=sysroot, --print file-names, --emit dep-info and regular "compilation" (it
 # produces deterministic fake artifacts). This allows testing cache behavior without a real Rust
 # toolchain.
+#
+# Set WRAPPER=sccache to run the same cases against sccache instead of buildcache. Cases that
+# assert a policy specific to one wrapper declare so with `only_for_wrapper`. Divergences are
+# informative rather than bugs in either tool: the suite encodes BuildCache's policy.
 set -euo pipefail
 
 fail() {
@@ -12,14 +16,34 @@ fail() {
   exit 1
 }
 
-# Locate the buildcache executable.
+# buildcache is the default, and also the fallback for an unrecognized value. A missing sccache is
+# still an error when it was asked for explicitly, since silently testing the other wrapper would
+# report a pass for something that never ran.
+WRAPPER="${WRAPPER:-buildcache}"
+case "${WRAPPER}" in
+  buildcache | sccache) ;;
+  *)
+    echo "WARNING: unknown WRAPPER '${WRAPPER}', falling back to buildcache" >&2
+    WRAPPER=buildcache
+    ;;
+esac
+
+# Locate the wrapper executable.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILDCACHE="${BUILDCACHE:-${SCRIPT_DIR}/../build/buildcache}"
-[[ -x "${BUILDCACHE}" ]] || fail "buildcache executable not found at ${BUILDCACHE}"
+if [[ "${WRAPPER}" == "buildcache" ]]; then
+  WRAPPER_EXE="${BUILDCACHE:-${SCRIPT_DIR}/../build/buildcache}"
+else
+  WRAPPER_EXE="${SCCACHE:-$(command -v sccache || true)}"
+fi
+[[ -n "${WRAPPER_EXE}" && -x "${WRAPPER_EXE}" ]] ||
+  fail "${WRAPPER} executable not found at '${WRAPPER_EXE}'"
 
 # Create a temporary playground.
 TMP_ROOT="$(mktemp -d)"
 cleanup() {
+  if [[ "${WRAPPER}" == "sccache" ]]; then
+    "${WRAPPER_EXE}" --stop-server > /dev/null 2>&1 || true
+  fi
   rm -rf "${TMP_ROOT}"
 }
 trap cleanup EXIT
@@ -30,11 +54,16 @@ WORK_DIR="${TMP_ROOT}/work"
 OUT_DIR="${WORK_DIR}/out"
 mkdir -p "${FAKE_BIN}" "${FAKE_SYSROOT}/lib" "${WORK_DIR}" "${OUT_DIR}"
 
-# A private cache directory for this test run.
-export BUILDCACHE_DIR="${TMP_ROOT}/cache"
-
-# Print cache hits/misses etc. for visibility.
-export BUILDCACHE_DEBUG=2
+if [[ "${WRAPPER}" == "buildcache" ]]; then
+  # A private cache directory for this test run, and cache hits/misses printed for visibility.
+  export BUILDCACHE_DIR="${TMP_ROOT}/cache"
+  export BUILDCACHE_DEBUG=2
+else
+  # sccache reads its configuration when the server starts, so the server has to be restarted for
+  # the private cache directory to take effect.
+  export SCCACHE_DIR="${TMP_ROOT}/cache"
+  "${WRAPPER_EXE}" --stop-server > /dev/null 2>&1 || true
+fi
 
 # The fake rustc appends one line per real compilation here, so that tests can tell a served cache
 # entry from a fallback to the real compiler. Helper invocations (-vV, --print, dep-info) are not
@@ -54,11 +83,21 @@ cat > "${FAKE_BIN}/rustc" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
+# A leading "+toolchain" argument is how a wrapper probes for a rustup proxy. Real rustc rejects
+# it, and so must the shim, or the wrapper concludes that it is talking to rustup.
+case "${1:-}" in
+  +*)
+    echo "error: toolchain overrides are not supported by rustc" >&2
+    exit 1
+    ;;
+esac
+
 crate_name=""
 out_dir=""
 dep_info_out=""
 input=""
-emit_dep_info=0
+emit=""
+from_stdin=0
 prev=""
 prevprev=""
 for arg in "$@"; do
@@ -66,19 +105,44 @@ for arg in "$@"; do
     --crate-name) crate_name="${arg}" ;;
     --out-dir) out_dir="${arg}" ;;
     -o) dep_info_out="${arg}" ;;
+    # The emit kinds may be given as a separate argument rather than joined with '='.
+    --emit) emit="${arg}" ;;
   esac
   case "${arg}" in
-    --emit=dep-info) emit_dep_info=1 ;;
+    --emit=*) emit="${arg#--emit=}" ;;
+    -) from_stdin=1 ;;
     *.rs) input="${arg}" ;;
   esac
   prevprev="${prev}"
   prev="${arg}"
 done
 
-# Version query (used for the program ID).
+# A dependency discovery run asks for dep-info and nothing else. A real compilation asks for a list
+# that happens to include it, so matching a substring here would misread the compile invocation.
+emit_dep_info=0
+if [[ "${emit}" == "dep-info" && -n "${dep_info_out}" ]]; then
+  emit_dep_info=1
+fi
+
+# Version query (used for the program ID). sccache rejects a compiler whose -vV output has no
+# "host:" line, so the whole block is needed.
 if [[ "$*" == "-vV" ]]; then
-  echo "rustc 1.99.0 (fake rustc for buildcache tests)"
+  printf '%s\n' \
+    "rustc 1.99.0 (fake rustc for buildcache tests)" \
+    "binary: rustc" \
+    "commit-hash: unknown" \
+    "commit-date: unknown" \
+    "host: x86_64-unknown-linux-gnu" \
+    "release: 1.99.0" \
+    "LLVM version: 19.1.0"
   exit 0
+fi
+
+# Compiling from stdin is how sccache probes the rlib format. We cannot produce a real rlib, so
+# fail rather than write something that it would misparse.
+if [[ ${from_stdin} -eq 1 ]]; then
+  echo "error: the fake rustc cannot compile from stdin" >&2
+  exit 1
 fi
 
 # Sysroot query (used for the program ID).
@@ -120,12 +184,16 @@ chmod +x "${FAKE_BIN}/rustc"
 # Extra rustc arguments, appended by individual test cases.
 RUSTC_EXTRA_ARGS=()
 
-# Run buildcache with the fake rustc.
+# Run the wrapper with the fake rustc.
 #
-# Note: The --diagnostic-width option is classified as IGNORED, so it is part of the direct mode
-# hash but not of the canonical hash. We use unique widths to give each test case a fresh direct
-# mode key (otherwise a direct hit would bypass the canonical lookup that we want to exercise).
-run_buildcache() {
+# Note: The --diagnostic-width option is excluded from the canonical hash but is part of the direct
+# mode hash, so unique widths give each test case a fresh direct mode key (otherwise a direct hit
+# would bypass the canonical lookup that we want to exercise). sccache likewise excludes it.
+#
+# --edition is passed joined rather than separated: sccache has no table entry for it, so with a
+# separate value it takes the "2015" for the input file and then declines the whole invocation as
+# having multiple inputs.
+run_wrapper() {
   local value="$1"
   local width="$2"
   local terminate="$3"
@@ -135,27 +203,54 @@ run_buildcache() {
   if [[ "${value}" == "@UNSET@" ]]; then
     value_env=(-u BUILDCACHE_TEST_VALUE)
   fi
+  local wrapper_env=()
+  if [[ "${WRAPPER}" == "buildcache" ]]; then
+    wrapper_env=(BUILDCACHE_TERMINATE_ON_MISS="${terminate}")
+  fi
   (
     cd "${WORK_DIR}"
-    env "${value_env[@]}" BUILDCACHE_TERMINATE_ON_MISS="${terminate}" "$@" \
-      "${BUILDCACHE}" "${FAKE_BIN}/rustc" \
-      --crate-name test --crate-type rlib --edition 2015 \
+    env "${value_env[@]}" ${wrapper_env[@]+"${wrapper_env[@]}"} "$@" \
+      "${WRAPPER_EXE}" "${FAKE_BIN}/rustc" \
+      --crate-name test --crate-type rlib --edition=2015 \
       --emit link,metadata,dep-info --out-dir "${OUT_DIR}" \
       --diagnostic-width "${width}" \
       ${RUSTC_EXTRA_ARGS[@]+"${RUSTC_EXTRA_ARGS[@]}"} input.rs
   )
 }
 
+# Declare that a case asserts a policy specific to one wrapper. Returns non-zero for the others, so
+# the caller can skip the case instead of reporting a failure that is really a policy difference.
+only_for_wrapper() {
+  if [[ "${WRAPPER}" == "$1" ]]; then
+    return 0
+  fi
+  echo "SKIP (${WRAPPER}): $2"
+  return 1
+}
+
 expect_hit() {
-  run_buildcache "$@" || fail "expected a cache hit, but got a miss"
+  local before
+  before="$(compile_count)"
+  run_wrapper "$@" || fail "expected a cache hit, but got a miss"
   [[ -f "${OUT_DIR}/libtest.rlib" ]] || fail "expected libtest.rlib to be restored"
+  [[ "$(compile_count)" -eq "${before}" ]] || fail "a cache hit must not invoke the compiler"
 }
 
 expect_miss() {
-  if run_buildcache "$@"; then
-    fail "expected a cache miss, but got a hit"
+  if [[ "${WRAPPER}" == "buildcache" ]]; then
+    # Terminate-on-miss additionally proves that the miss was detected before any compilation.
+    if run_wrapper "$@"; then
+      fail "expected a cache miss, but got a hit"
+    fi
+    [[ ! -e "${OUT_DIR}/libtest.rlib" ]] || fail "no output files should exist after a miss"
+    return
   fi
-  [[ ! -e "${OUT_DIR}/libtest.rlib" ]] || fail "no output files should exist after a miss"
+
+  # Without a terminate-on-miss equivalent, a miss is what makes the compiler run.
+  local before
+  before="$(compile_count)"
+  run_wrapper "$@" || fail "wrapper invocation failed"
+  [[ "$(compile_count)" -gt "${before}" ]] || fail "expected a cache miss, but got a hit"
 }
 
 clear_outputs() {
@@ -167,10 +262,26 @@ compile_count() {
   wc -l < "${RUSTC_COMPILE_LOG}"
 }
 
+# Create a static library holding the given contents. These have to be real ar archives: sccache
+# hashes static libraries by walking the archive members (skipping headers and timestamps, because
+# Apple's ar stamps entries), and errors out on anything it cannot parse.
+make_static_lib() {
+  local path="$1"
+  local contents="$2"
+  local dir base member
+  dir="$(dirname "${path}")"
+  base="$(basename "${path}")"
+  member="${base%.a}.txt"
+  printf '%s\n' "${contents}" > "${dir}/${member}"
+  rm -f "${path}"
+  (cd "${dir}" && ar rcs "${base}" "${member}")
+  rm -f "${dir}/${member}"
+}
+
 echo "Test: A changed env-dep value must invalidate the canonical cache entry"
 
 # Populate the cache with value A.
-run_buildcache A 101 false || fail "population run failed"
+run_wrapper A 101 false || fail "population run failed"
 clear_outputs
 
 # Sanity: an unchanged invocation hits.
@@ -181,7 +292,7 @@ clear_outputs
 expect_miss B 102 true
 
 # Populate value B and verify that the unchanged variant hits.
-run_buildcache B 102 false || fail "population run failed"
+run_wrapper B 102 false || fail "population run failed"
 clear_outputs
 expect_hit B 102 true
 clear_outputs
@@ -189,7 +300,7 @@ clear_outputs
 echo "Test: Env-dep values containing '=' and ':' are preserved exactly"
 
 # Populate with a value that contains both '=' and ':'.
-run_buildcache "a=b:c" 103 false || fail "population run failed"
+run_wrapper "a=b:c" 103 false || fail "population run failed"
 clear_outputs
 
 # The exact same value hits, a different value with the same prefix misses.
@@ -197,33 +308,36 @@ expect_hit "a=b:c" 103 true
 clear_outputs
 expect_miss "a=b:d" 104 true
 
-echo "Test: An unset env-dep variable is distinct from an empty one"
+if only_for_wrapper buildcache \
+  "sccache's parse_env_dep_info maps an unset variable to an empty value, so the two collide"; then
+  echo "Test: An unset env-dep variable is distinct from an empty one"
 
-# Populate with the variable unset.
-run_buildcache "@UNSET@" 106 false || fail "population run failed"
-clear_outputs
+  # Populate with the variable unset.
+  run_wrapper "@UNSET@" 106 false || fail "population run failed"
+  clear_outputs
 
-# An unchanged (unset) invocation hits.
-expect_hit "@UNSET@" 106 true
-clear_outputs
+  # An unchanged (unset) invocation hits.
+  expect_hit "@UNSET@" 106 true
+  clear_outputs
 
-# Setting it to an empty value must miss.
-expect_miss "" 107 true
+  # Setting it to an empty value must miss.
+  expect_miss "" 107 true
 
-# Populate the empty value and verify that it hits when unchanged.
-run_buildcache "" 107 false || fail "population run failed"
-clear_outputs
-expect_hit "" 107 true
-clear_outputs
+  # Populate the empty value and verify that it hits when unchanged.
+  run_wrapper "" 107 false || fail "population run failed"
+  clear_outputs
+  expect_hit "" 107 true
+  clear_outputs
 
-# Returning to the unset state must hit the original unset entry (the two entries coexist
-# distinctly in the cache).
-expect_hit "@UNSET@" 108 true
+  # Returning to the unset state must hit the original unset entry (the two entries coexist
+  # distinctly in the cache).
+  expect_hit "@UNSET@" 108 true
+fi
 
 echo "Test: Only environment variables with a CARGO_ prefix are included"
 
 # Populate with NOT_CARGO_FOO set to one value.
-run_buildcache E 105 false NOT_CARGO_FOO=one || fail "population run failed"
+run_wrapper E 105 false NOT_CARGO_FOO=one || fail "population run failed"
 clear_outputs
 
 # Changing NOT_CARGO_FOO must not cause a miss (it does not begin with CARGO_).
@@ -240,7 +354,7 @@ expect_canonical_miss() {
 
   # shellcheck disable=SC2206 # deliberate word splitting, the arguments contain no whitespace
   RUSTC_EXTRA_ARGS=(${populate})
-  run_buildcache X 200 false || fail "population run failed"
+  run_wrapper X 200 false || fail "population run failed"
   clear_outputs
   expect_hit X 201 true
   clear_outputs
@@ -250,7 +364,7 @@ expect_canonical_miss() {
   expect_miss X 202 true
 
   # The mutated variant must be cacheable in its own right.
-  run_buildcache X 203 false || fail "population run failed"
+  run_wrapper X 203 false || fail "population run failed"
   clear_outputs
   expect_hit X 204 true
   clear_outputs
@@ -261,35 +375,38 @@ expect_canonical_miss "A changed --cfg value must not hit" \
   '--cfg feature="a"' '--cfg feature="b"'
 
 expect_canonical_miss "A changed --edition must not hit" \
-  '--edition 2018' '--edition 2021'
+  '--edition=2018' '--edition=2021'
 
 expect_canonical_miss "A changed lint level must not hit" \
   '-D warnings' '-A warnings'
 
-echo "Test: Swapped extern crate names must not hit"
+if only_for_wrapper buildcache \
+  "sccache sorts externs and omits the logical crate name too, so it shares this defect"; then
+  echo "Test: Swapped extern crate names must not hit"
 
-# Two distinct extern artifacts. Their contents are hashed as input files, so a plain reordering is
-# invisible; only the logical name each one is bound to distinguishes the two invocations.
-echo 'extern x' > "${WORK_DIR}/libx.rlib"
-echo 'extern y' > "${WORK_DIR}/liby.rlib"
+  # Two distinct extern artifacts. Their contents are hashed as input files, so a plain reordering is
+  # invisible; only the logical name each one is bound to distinguishes the two invocations.
+  echo 'extern x' > "${WORK_DIR}/libx.rlib"
+  echo 'extern y' > "${WORK_DIR}/liby.rlib"
 
-RUSTC_EXTRA_ARGS=(--extern a=libx.rlib --extern b=liby.rlib)
-run_buildcache X 210 false || fail "population run failed"
-clear_outputs
-expect_hit X 211 true
-clear_outputs
+  RUSTC_EXTRA_ARGS=(--extern a=libx.rlib --extern b=liby.rlib)
+  run_wrapper X 210 false || fail "population run failed"
+  clear_outputs
+  expect_hit X 211 true
+  clear_outputs
 
-# Swapping which artifact each name is bound to changes what the crate compiles against, while
-# leaving the set of extern contents identical.
-RUSTC_EXTRA_ARGS=(--extern a=liby.rlib --extern b=libx.rlib)
-expect_miss X 212 true
-RUSTC_EXTRA_ARGS=()
+  # Swapping which artifact each name is bound to changes what the crate compiles against, while
+  # leaving the set of extern contents identical.
+  RUSTC_EXTRA_ARGS=(--extern a=liby.rlib --extern b=libx.rlib)
+  expect_miss X 212 true
+  RUSTC_EXTRA_ARGS=()
+fi
 
 echo "Test: A changed --diagnostic-width alone must hit"
 
 # --diagnostic-width is deliberately excluded from the canonical hash, because cargo derives it
 # from the terminal width. The direct mode keys differ, so this exercises the canonical lookup.
-run_buildcache X 220 false || fail "population run failed"
+run_wrapper X 220 false || fail "population run failed"
 clear_outputs
 expect_hit X 221 true
 clear_outputs
@@ -304,7 +421,7 @@ expect_fallback() {
   echo "Test: ${description}"
 
   RUSTC_EXTRA_ARGS=()
-  run_buildcache X "${width}" false || fail "population run failed"
+  run_wrapper X "${width}" false || fail "population run failed"
   clear_outputs
 
   # Establish the oracle: a served cache entry does not run the compiler.
@@ -316,21 +433,24 @@ expect_fallback() {
 
   RUSTC_EXTRA_ARGS=("$@")
   before="$(compile_count)"
-  run_buildcache X "${width}" false || fail "fallback run failed"
+  run_wrapper X "${width}" false || fail "fallback run failed"
   [[ "$(compile_count)" -gt "${before}" ]] || fail "expected a fallback to the real compiler"
   clear_outputs
 
   # Repeating the invocation must compile again. A declined invocation is never cached, so it can
   # never hit; merely missing the cache would have populated an entry that this run would find.
   before="$(compile_count)"
-  run_buildcache X "${width}" false || fail "repeated fallback run failed"
+  run_wrapper X "${width}" false || fail "repeated fallback run failed"
   [[ "$(compile_count)" -gt "${before}" ]] || fail "invocation was cached instead of declined"
   RUSTC_EXTRA_ARGS=()
   clear_outputs
 }
 
-expect_fallback "An unknown option must fall back to the real compiler" 230 \
-  --some-future-rustc-option
+if only_for_wrapper buildcache \
+  "sccache accepts unknown flags and hashes them verbatim rather than declining"; then
+  expect_fallback "An unknown option must fall back to the real compiler" 230 \
+    --some-future-rustc-option
+fi
 
 # Incremental compilation emits an artifact tree that the wrapper neither enumerates nor restores.
 expect_fallback "Incremental compilation must fall back to the real compiler" 240 \
@@ -343,11 +463,11 @@ echo "Test: A changed native static library must not hit"
 LIB_A="${WORK_DIR}/liba"
 LIB_B="${WORK_DIR}/libb"
 mkdir -p "${LIB_A}" "${LIB_B}"
-echo 'static library A' > "${LIB_A}/libfoo.a"
-echo 'static library B' > "${LIB_B}/libfoo.a"
+make_static_lib "${LIB_A}/libfoo.a" 'static library A'
+make_static_lib "${LIB_B}/libfoo.a" 'static library B'
 
 RUSTC_EXTRA_ARGS=(-L "native=${LIB_A}" -l static=foo)
-run_buildcache X 250 false || fail "population run failed"
+run_wrapper X 250 false || fail "population run failed"
 clear_outputs
 expect_hit X 251 true
 clear_outputs
@@ -356,12 +476,12 @@ clear_outputs
 # the timestamp is restored, so this proves the content is hashed rather than the metadata.
 STAMP="${WORK_DIR}/stamp"
 touch -r "${LIB_A}/libfoo.a" "${STAMP}"
-echo 'static library C' > "${LIB_A}/libfoo.a"
+make_static_lib "${LIB_A}/libfoo.a" 'static library C'
 touch -r "${STAMP}" "${LIB_A}/libfoo.a"
 expect_miss X 252 true
 
 # Restoring the original contents must hit the original entry again.
-echo 'static library A' > "${LIB_A}/libfoo.a"
+make_static_lib "${LIB_A}/libfoo.a" 'static library A'
 expect_hit X 253 true
 clear_outputs
 
@@ -370,11 +490,11 @@ echo "Test: The -L search order decides which static library is resolved"
 # A separate library, so that neither ordering can hit an entry populated by an earlier case. The
 # same -l request with the search directories in the opposite order resolves a different file, so
 # the two invocations must not share a cache entry.
-echo 'other library A' > "${LIB_A}/libbar.a"
-echo 'other library B' > "${LIB_B}/libbar.a"
+make_static_lib "${LIB_A}/libbar.a" 'other library A'
+make_static_lib "${LIB_B}/libbar.a" 'other library B'
 
 RUSTC_EXTRA_ARGS=(-L "native=${LIB_B}" -L "native=${LIB_A}" -l static=bar)
-run_buildcache X 260 false || fail "population run failed"
+run_wrapper X 260 false || fail "population run failed"
 clear_outputs
 expect_hit X 261 true
 clear_outputs
@@ -386,11 +506,11 @@ echo "Test: A -L order that resolves the same contents shares a cache entry"
 
 # The converse: -L is deliberately excluded from the canonical key, so two orderings that resolve
 # libraries with identical contents must share an entry rather than fragment the cache.
-echo 'same contents' > "${LIB_A}/libsame.a"
-echo 'same contents' > "${LIB_B}/libsame.a"
+make_static_lib "${LIB_A}/libsame.a" 'same contents'
+make_static_lib "${LIB_B}/libsame.a" 'same contents'
 
 RUSTC_EXTRA_ARGS=(-L "native=${LIB_A}" -L "native=${LIB_B}" -l static=same)
-run_buildcache X 265 false || fail "population run failed"
+run_wrapper X 265 false || fail "population run failed"
 clear_outputs
 RUSTC_EXTRA_ARGS=(-L "native=${LIB_B}" -L "native=${LIB_A}" -l static=same)
 expect_hit X 266 true
@@ -400,7 +520,7 @@ echo "Test: A bare -L is equivalent to an explicit -L native="
 
 # Populate using the explicit kind, then assert the bare form hits the same entry.
 RUSTC_EXTRA_ARGS=(-L "native=${LIB_A}" -l static=foo)
-run_buildcache X 270 false || fail "population run failed"
+run_wrapper X 270 false || fail "population run failed"
 clear_outputs
 RUSTC_EXTRA_ARGS=(-L "${LIB_A}" -l static=foo)
 expect_hit X 271 true
@@ -411,13 +531,16 @@ echo "Test: A -l static modifier does not change which library is resolved"
 # The modifiers affect linking, not resolution, so the library must still be found. The invocation
 # is not expected to hit the entry above, since "-l" is hashed as written.
 RUSTC_EXTRA_ARGS=(-L "native=${LIB_A}" -l "static:+whole-archive=foo")
-run_buildcache X 280 false || fail "population run failed"
+run_wrapper X 280 false || fail "population run failed"
 clear_outputs
 expect_hit X 281 true
 clear_outputs
 
 # An unresolvable static library must fall back rather than be cached without being hashed.
-expect_fallback "An unresolvable static library must fall back to the real compiler" 290 \
-  -L "native=${LIB_A}" -l static=nosuchlibrary
+if only_for_wrapper buildcache \
+  "sccache silently drops unresolvable static libraries and caches without hashing them"; then
+  expect_fallback "An unresolvable static library must fall back to the real compiler" 290 \
+    -L "native=${LIB_A}" -l static=nosuchlibrary
+fi
 
 echo "PASS"
