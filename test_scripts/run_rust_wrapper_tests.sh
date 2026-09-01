@@ -98,6 +98,7 @@ dep_info_out=""
 input=""
 emit=""
 from_stdin=0
+panic_abort=0
 prev=""
 prevprev=""
 for arg in "$@"; do
@@ -107,9 +108,16 @@ for arg in "$@"; do
     -o) dep_info_out="${arg}" ;;
     # The emit kinds may be given as a separate argument rather than joined with '='.
     --emit) emit="${arg}" ;;
+    # A code generation option may likewise be separated from its value.
+    -C | --codegen)
+      case "${arg}" in
+        panic=abort) panic_abort=1 ;;
+      esac
+      ;;
   esac
   case "${arg}" in
     --emit=*) emit="${arg#--emit=}" ;;
+    -Cpanic=abort | --codegen=panic=abort) panic_abort=1 ;;
     -) from_stdin=1 ;;
     *.rs) input="${arg}" ;;
   esac
@@ -160,8 +168,16 @@ fi
 if [[ ${emit_dep_info} -eq 1 ]]; then
   # Emit Makefile style dep-info, with an environment dependency record. Like real rustc, an
   # unset variable is recorded without '=' (which is distinct from an empty value).
+  #
+  # "-C panic=abort" pulls in an extra source file, standing in for a real cfg(panic = "abort")
+  # module. A discovery run that dropped the option would report a dependency set that does not
+  # describe the compilation it is meant to describe.
+  deps="$(realpath "${input}")"
+  if [[ ${panic_abort} -eq 1 && -f extra.rs ]]; then
+    deps="${deps} $(realpath extra.rs)"
+  fi
   {
-    echo "lib${crate_name}.rlib: $(realpath "${input}")"
+    echo "lib${crate_name}.rlib: ${deps}"
     if [[ -z "${BUILDCACHE_TEST_VALUE+x}" ]]; then
       echo "# env-dep:BUILDCACHE_TEST_VALUE"
     else
@@ -542,5 +558,32 @@ if only_for_wrapper buildcache \
   expect_fallback "An unresolvable static library must fall back to the real compiler" 290 \
     -L "native=${LIB_A}" -l static=nosuchlibrary
 fi
+
+echo "Test: A -C option that changes the dependency set must be used for discovery"
+
+# The shim reports extra.rs as a dependency only when -C panic=abort is given, standing in for a
+# cfg(panic = "abort") module. Dependency discovery therefore has to run with the option in place,
+# or extra.rs never becomes an implicit input and a change to it goes unnoticed.
+echo 'fn extra() -> u32 { 1 }' > "${WORK_DIR}/extra.rs"
+
+RUSTC_EXTRA_ARGS=(-C panic=abort)
+run_wrapper X 300 false || fail "population run failed"
+clear_outputs
+expect_hit X 301 true
+clear_outputs
+
+# Changing the file that only the -C variant depends on must miss.
+echo 'fn extra() -> u32 { 2 }' > "${WORK_DIR}/extra.rs"
+expect_miss X 302 true
+
+echo "Test: A file outside the dependency set does not invalidate the entry"
+
+# The converse: without the option, extra.rs is not a dependency, so changing it must not matter.
+RUSTC_EXTRA_ARGS=()
+run_wrapper X 310 false || fail "population run failed"
+clear_outputs
+echo 'fn extra() -> u32 { 3 }' > "${WORK_DIR}/extra.rs"
+expect_hit X 311 true
+clear_outputs
 
 echo "PASS"

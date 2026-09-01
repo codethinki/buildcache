@@ -37,7 +37,7 @@
 namespace bcache {
 namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
-const std::string HASH_VERSION = "4";
+const std::string HASH_VERSION = "5";
 
 // Categories of options that can be passed to rustc and how we handle them.
 enum class option_type_t : uint8_t {
@@ -776,11 +776,11 @@ void rust_wrapper_t::process_implicit_input_files_and_relevant_env_vars() {
   file::tmp_file_t tmp_file(sys::get_local_temp_folder(), ".d");
 
   // When calling rustc with "--emit=dep-info" we need to remove existing "--emit" along with
-  // "--out-dir" and all "-C" options.
+  // "--out-dir".
   string_list_t filtered_args;
   bool to_remove = false;
   std::for_each(m_args.begin(), m_args.end(), [&to_remove, &filtered_args](const std::string& arg) {
-    if (to_remove || arg == "--emit" || arg == "--out-dir" || arg == "-C") {
+    if (to_remove || arg == "--emit" || arg == "--out-dir") {
       to_remove = !to_remove;
       return;
     }
