@@ -38,7 +38,7 @@
 namespace bcache {
 namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
-const std::string HASH_VERSION = "1";
+const std::string HASH_VERSION = "2";
 
 // Categories of options that can be passed to rustc and how we handle them.
 enum class option_type_t : uint8_t {
@@ -701,39 +701,46 @@ void rust_wrapper_t::process_implicit_input_files_and_relevant_env_vars() {
     implicit_input_files.pop_back();
   }
 
-  // Next look for environment variables. They start with "#env-dep:".
+  // Next look for environment variables. They are recorded as "# env-dep:NAME=VALUE" lines.
+  const std::string env_dep_prefix = "# env-dep:";
   for (auto line_iterator = std::next(lines.begin()); line_iterator != lines.end();
        ++line_iterator) {
-    string_list_t parts(*line_iterator, ":");
-    if (parts.size() == 0) {
+    const auto& line = *line_iterator;
+    if (line.compare(0, env_dep_prefix.size(), env_dep_prefix) != 0) {
       continue;
     }
-    for (auto parts_iterator = std::next(parts.begin()); parts_iterator != parts.end();
-         ++parts_iterator) {
-      if (*parts_iterator == "# env-dep") {
-        string_list_t env(*(parts_iterator + 1), "=");
-        // Filter out RUSTC_COLOR, it's controlled from the command line.
-        if (env[0] == "RUSTC_COLOR" || env[0] == "CARGO_MAKEFLAGS") {
-          continue;
-        }
-        relevant_env_vars[env[0]] = env.size() > 1 ? env[1] : "";
-        continue;
-      }
+
+    // The name is everything up to the first '=', and the value is the rest (which may contain
+    // '=' and ':' characters).
+    const auto separator_pos = line.find('=', env_dep_prefix.size());
+    const auto name = line.substr(env_dep_prefix.size(), separator_pos - env_dep_prefix.size());
+
+    // Filter out RUSTC_COLOR, it's controlled from the command line.
+    if (name == "RUSTC_COLOR" || name == "CARGO_MAKEFLAGS") {
+      continue;
     }
+
+    // rustc distinguishes an unset variable (no '=' in the record) from an empty one, and so
+    // does option_env!. Represent an unset variable with a value that cannot occur in a dep-info
+    // record (values are escaped, single-line text).
+    relevant_env_vars[name] = (separator_pos == std::string::npos) ? std::string("\0", 1)
+                                                                   : line.substr(separator_pos + 1);
   }
 
   // Include all environment variables that begin with CARGO_.
   for (const auto& env_var : get_env()) {
-    if (env_var.find("CARGO_") == std::string::npos) {
+    const auto separator_pos = env_var.find('=');
+    const auto name = env_var.substr(0, separator_pos);
+    if (name.compare(0, 6, "CARGO_") != 0) {
       continue;
     }
 
-    string_list_t env(env_var, "=");
     // CARGO_MAKEFLAGS isn't cacheable.
-    if (env[0] == "CARGO_MAKEFLAGS") {
+    if (name == "CARGO_MAKEFLAGS") {
       continue;
     }
-    relevant_env_vars[env[0]] = env.size() > 1 ? env[1] : "";
+    relevant_env_vars[name] =
+        (separator_pos == std::string::npos) ? "" : env_var.substr(separator_pos + 1);
   }
 
   // We don't trust Cargo keeping the source files sorted.
