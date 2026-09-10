@@ -176,8 +176,16 @@ if [[ ${emit_dep_info} -eq 1 ]]; then
   if [[ ${panic_abort} -eq 1 && -f extra.rs ]]; then
     deps="${deps} $(realpath extra.rs)"
   fi
+  # rustc escapes spaces in paths as "\ ", and leaves every other character alone.
+  if [[ -f "with space.rs" ]]; then
+    deps="${deps} $(realpath "with space.rs" | sed 's/ /\\ /g')"
+  fi
   {
-    echo "lib${crate_name}.rlib: ${deps}"
+    if [[ -n "${BUILDCACHE_TEST_BROKEN_DEPINFO:-}" ]]; then
+      echo "a line with no target separator at all"
+    else
+      echo "lib${crate_name}.rlib: ${deps}"
+    fi
     if [[ -z "${BUILDCACHE_TEST_VALUE+x}" ]]; then
       echo "# env-dep:BUILDCACHE_TEST_VALUE"
     else
@@ -585,5 +593,39 @@ clear_outputs
 echo 'fn extra() -> u32 { 3 }' > "${WORK_DIR}/extra.rs"
 expect_hit X 311 true
 clear_outputs
+
+echo "Test: A dependency whose path contains a space must be tracked"
+
+# rustc escapes such a path as "with\ space.rs". Splitting the line on literal spaces yields
+# fragments that do not exist, which used to throw and leave the invocation uncached entirely.
+echo 'fn spaced() -> u32 { 1 }' > "${WORK_DIR}/with space.rs"
+
+run_wrapper X 320 false || fail "population run failed"
+clear_outputs
+expect_hit X 321 true
+clear_outputs
+
+echo 'fn spaced() -> u32 { 2 }' > "${WORK_DIR}/with space.rs"
+expect_miss X 322 true
+rm -f "${WORK_DIR}/with space.rs"
+clear_outputs
+
+if only_for_wrapper buildcache \
+  "sccache returns an empty dependency set for an unparseable line and caches on it"; then
+  echo "Test: Dep-info that cannot be parsed must not be cached"
+
+  # Populate a normal entry first, so that a wrongly cached result would have something to hit.
+  run_wrapper X 330 false || fail "population run failed"
+  clear_outputs
+
+  # Two runs with unparseable dep-info must both compile: a declined invocation is never cached,
+  # whereas merely missing would have populated an entry for the second run to find.
+  for attempt in 1 2; do
+    before="$(compile_count)"
+    run_wrapper X 330 false BUILDCACHE_TEST_BROKEN_DEPINFO=1 || fail "run ${attempt} failed"
+    [[ "$(compile_count)" -gt "${before}" ]] || fail "unparseable dep-info was cached"
+    clear_outputs
+  done
+fi
 
 echo "PASS"

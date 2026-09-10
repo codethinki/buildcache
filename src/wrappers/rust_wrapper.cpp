@@ -203,6 +203,39 @@ std::string parse_library(const std::string& argument, std::string& kind) {
   return name;
 }
 
+// Parse "target: dep dep ..." from a dep-info file. Returns false for a line we don't understand,
+// since a shorter but well formed dependency list would pass direct mode validation unnoticed.
+bool parse_dep_info_line(const std::string& line, string_list_t& dependencies) {
+  const auto separator_pos = line.find(": ");
+  if (separator_pos == std::string::npos) {
+    return false;
+  }
+
+  // rustc escapes spaces in paths as "\ " and leaves every other character alone, so a part ending
+  // in a backslash continues into the next one.
+  string_list_t parts;
+  for (auto part : string_list_t(line.substr(separator_pos + 2), " ")) {
+    if (part.empty()) {
+      continue;
+    }
+
+    const auto continues = part.back() == '\\';
+    if (continues) {
+      part.pop_back();
+    }
+    parts += part;
+    if (continues) {
+      continue;
+    }
+
+    dependencies += parts.join(" ");
+    parts.clear();
+  }
+
+  // A dangling escape means the line continues, which rustc doesn't emit and we don't parse.
+  return parts.size() == 0U && dependencies.size() != 0U;
+}
+
 // Check if an option needs an argument.
 bool needs_argument(const option_info_t& option_info) {
   return option_info.m_has_argument == has_argument_t::YES && option_info.m_argument.empty();
@@ -804,12 +837,8 @@ void rust_wrapper_t::process_implicit_input_files_and_relevant_env_vars() {
   }
 
   // The first line lists all source dependencies.
-  implicit_input_files = string_list_t(lines[0], " ");
-  auto last = std::move(std::next(implicit_input_files.begin()),
-                        implicit_input_files.end(),
-                        implicit_input_files.begin());
-  while (last != implicit_input_files.end()) {
-    implicit_input_files.pop_back();
+  if (!parse_dep_info_line(lines[0], implicit_input_files)) {
+    panic(m_crate_name, "Can't parse the dependencies in " + lines[0]);
   }
 
   // Next look for environment variables. They are recorded as "# env-dep:NAME=VALUE" lines.
