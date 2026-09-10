@@ -36,6 +36,12 @@ export BUILDCACHE_DIR="${TMP_ROOT}/cache"
 # Print cache hits/misses etc. for visibility.
 export BUILDCACHE_DEBUG=2
 
+# The fake rustc appends one line per real compilation here, so that tests can tell a served cache
+# entry from a fallback to the real compiler. Helper invocations (-vV, --print, dep-info) are not
+# recorded, since those still happen on a hit.
+export RUSTC_COMPILE_LOG="${TMP_ROOT}/compiles.log"
+: > "${RUSTC_COMPILE_LOG}"
+
 # The fake compiler sysroot needs at least one shared library (it is hashed as part of the
 # program ID).
 echo "fake stdlib" > "${FAKE_SYSROOT}/lib/libstd-fake.so"
@@ -102,6 +108,7 @@ if [[ ${emit_dep_info} -eq 1 ]]; then
 fi
 
 # Regular compilation: create the expected artifacts.
+echo "$*" >> "${RUSTC_COMPILE_LOG}"
 mkdir -p "${out_dir}"
 echo "fake rlib (BUILDCACHE_TEST_VALUE=${BUILDCACHE_TEST_VALUE:-})" \
   > "${out_dir}/lib${crate_name}.rlib"
@@ -110,14 +117,17 @@ echo "fake dep-info" > "${out_dir}/${crate_name}.d"
 EOF
 chmod +x "${FAKE_BIN}/rustc"
 
+# Extra rustc arguments, appended by individual test cases.
+RUSTC_EXTRA_ARGS=()
+
 # Run buildcache with the fake rustc.
 #
-# Note: The --cfg option is currently classified as IGNORED, so it is part of the direct mode hash
-# but not of the canonical hash. We use unique --cfg values to give each test case a fresh direct
+# Note: The --diagnostic-width option is classified as IGNORED, so it is part of the direct mode
+# hash but not of the canonical hash. We use unique widths to give each test case a fresh direct
 # mode key (otherwise a direct hit would bypass the canonical lookup that we want to exercise).
 run_buildcache() {
   local value="$1"
-  local cfg="$2"
+  local width="$2"
   local terminate="$3"
   shift 3
   # The special value @UNSET@ unsets the variable (distinct from setting it to an empty value).
@@ -131,7 +141,8 @@ run_buildcache() {
       "${BUILDCACHE}" "${FAKE_BIN}/rustc" \
       --crate-name test --crate-type rlib --edition 2015 \
       --emit link,metadata,dep-info --out-dir "${OUT_DIR}" \
-      --cfg "${cfg}" input.rs
+      --diagnostic-width "${width}" \
+      ${RUSTC_EXTRA_ARGS[@]+"${RUSTC_EXTRA_ARGS[@]}"} input.rs
   )
 }
 
@@ -151,66 +162,171 @@ clear_outputs() {
   rm -f "${OUT_DIR}"/*
 }
 
+# The number of real compilations performed so far.
+compile_count() {
+  wc -l < "${RUSTC_COMPILE_LOG}"
+}
+
 echo "Test: A changed env-dep value must invalidate the canonical cache entry"
 
 # Populate the cache with value A.
-run_buildcache A cfg_a false || fail "population run failed"
+run_buildcache A 101 false || fail "population run failed"
 clear_outputs
 
 # Sanity: an unchanged invocation hits.
-expect_hit A cfg_a true
+expect_hit A 101 true
 clear_outputs
 
 # Changing only the env-dep value must miss.
-expect_miss B cfg_b true
+expect_miss B 102 true
 
 # Populate value B and verify that the unchanged variant hits.
-run_buildcache B cfg_b false || fail "population run failed"
+run_buildcache B 102 false || fail "population run failed"
 clear_outputs
-expect_hit B cfg_b true
+expect_hit B 102 true
 clear_outputs
 
 echo "Test: Env-dep values containing '=' and ':' are preserved exactly"
 
 # Populate with a value that contains both '=' and ':'.
-run_buildcache "a=b:c" cfg_c false || fail "population run failed"
+run_buildcache "a=b:c" 103 false || fail "population run failed"
 clear_outputs
 
 # The exact same value hits, a different value with the same prefix misses.
-expect_hit "a=b:c" cfg_c true
+expect_hit "a=b:c" 103 true
 clear_outputs
-expect_miss "a=b:d" cfg_d true
+expect_miss "a=b:d" 104 true
 
 echo "Test: An unset env-dep variable is distinct from an empty one"
 
 # Populate with the variable unset.
-run_buildcache "@UNSET@" cfg_f false || fail "population run failed"
+run_buildcache "@UNSET@" 106 false || fail "population run failed"
 clear_outputs
 
 # An unchanged (unset) invocation hits.
-expect_hit "@UNSET@" cfg_f true
+expect_hit "@UNSET@" 106 true
 clear_outputs
 
 # Setting it to an empty value must miss.
-expect_miss "" cfg_g true
+expect_miss "" 107 true
 
 # Populate the empty value and verify that it hits when unchanged.
-run_buildcache "" cfg_g false || fail "population run failed"
+run_buildcache "" 107 false || fail "population run failed"
 clear_outputs
-expect_hit "" cfg_g true
+expect_hit "" 107 true
 clear_outputs
 
 # Returning to the unset state must hit the original unset entry (the two entries coexist
 # distinctly in the cache).
-expect_hit "@UNSET@" cfg_h true
+expect_hit "@UNSET@" 108 true
 
 echo "Test: Only environment variables with a CARGO_ prefix are included"
 
 # Populate with NOT_CARGO_FOO set to one value.
-run_buildcache E cfg_e false NOT_CARGO_FOO=one || fail "population run failed"
+run_buildcache E 105 false NOT_CARGO_FOO=one || fail "population run failed"
 clear_outputs
 
 # Changing NOT_CARGO_FOO must not cause a miss (it does not begin with CARGO_).
-expect_hit E cfg_e true NOT_CARGO_FOO=two
+expect_hit E 105 true NOT_CARGO_FOO=two
+clear_outputs
+
+# Every case below populates the cache with one set of options and then changes exactly one
+# output-affecting option. A changed option must never produce a hit.
+expect_canonical_miss() {
+  local description="$1"
+  local populate="$2"
+  local mutate="$3"
+  echo "Test: ${description}"
+
+  # shellcheck disable=SC2206 # deliberate word splitting, the arguments contain no whitespace
+  RUSTC_EXTRA_ARGS=(${populate})
+  run_buildcache X 200 false || fail "population run failed"
+  clear_outputs
+  expect_hit X 201 true
+  clear_outputs
+
+  # shellcheck disable=SC2206
+  RUSTC_EXTRA_ARGS=(${mutate})
+  expect_miss X 202 true
+
+  # The mutated variant must be cacheable in its own right.
+  run_buildcache X 203 false || fail "population run failed"
+  clear_outputs
+  expect_hit X 204 true
+  clear_outputs
+  RUSTC_EXTRA_ARGS=()
+}
+
+expect_canonical_miss "A changed --cfg value must not hit" \
+  '--cfg feature="a"' '--cfg feature="b"'
+
+expect_canonical_miss "A changed --edition must not hit" \
+  '--edition 2018' '--edition 2021'
+
+expect_canonical_miss "A changed lint level must not hit" \
+  '-D warnings' '-A warnings'
+
+echo "Test: Swapped extern crate names must not hit"
+
+# Two distinct extern artifacts. Their contents are hashed as input files, so a plain reordering is
+# invisible; only the logical name each one is bound to distinguishes the two invocations.
+echo 'extern x' > "${WORK_DIR}/libx.rlib"
+echo 'extern y' > "${WORK_DIR}/liby.rlib"
+
+RUSTC_EXTRA_ARGS=(--extern a=libx.rlib --extern b=liby.rlib)
+run_buildcache X 210 false || fail "population run failed"
+clear_outputs
+expect_hit X 211 true
+clear_outputs
+
+# Swapping which artifact each name is bound to changes what the crate compiles against, while
+# leaving the set of extern contents identical.
+RUSTC_EXTRA_ARGS=(--extern a=liby.rlib --extern b=libx.rlib)
+expect_miss X 212 true
+RUSTC_EXTRA_ARGS=()
+
+echo "Test: A changed --diagnostic-width alone must hit"
+
+# --diagnostic-width is deliberately excluded from the canonical hash, because cargo derives it
+# from the terminal width. The direct mode keys differ, so this exercises the canonical lookup.
+run_buildcache X 220 false || fail "population run failed"
+clear_outputs
+expect_hit X 221 true
+clear_outputs
+
+# An option that the wrapper refuses must fall back to the real compiler rather than be served
+# from a cache entry populated without it. A fallback exits successfully just like a hit, so the
+# compile log is what distinguishes them.
+expect_fallback() {
+  local description="$1"
+  local width="$2"
+  shift 2
+  echo "Test: ${description}"
+
+  RUSTC_EXTRA_ARGS=()
+  run_buildcache X "${width}" false || fail "population run failed"
+  clear_outputs
+
+  # Establish the oracle: a served cache entry does not run the compiler.
+  local before
+  before="$(compile_count)"
+  expect_hit X "${width}" true
+  [[ "$(compile_count)" -eq "${before}" ]] || fail "a cache hit must not invoke the compiler"
+  clear_outputs
+
+  RUSTC_EXTRA_ARGS=("$@")
+  before="$(compile_count)"
+  run_buildcache X "${width}" false || fail "fallback run failed"
+  [[ "$(compile_count)" -gt "${before}" ]] || fail "expected a fallback to the real compiler"
+  RUSTC_EXTRA_ARGS=()
+  clear_outputs
+}
+
+expect_fallback "An unknown option must fall back to the real compiler" 230 \
+  --some-future-rustc-option
+
+# Incremental compilation emits an artifact tree that the wrapper neither enumerates nor restores.
+expect_fallback "Incremental compilation must fall back to the real compiler" 240 \
+  -C "incremental=${WORK_DIR}/incremental"
 
 echo "PASS"

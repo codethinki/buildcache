@@ -19,7 +19,6 @@
 
 #include <wrappers/rust_wrapper.hpp>
 
-#include <base/debug_utils.hpp>
 #include <base/env_utils.hpp>
 #include <base/file_utils.hpp>
 #include <base/hasher.hpp>
@@ -38,13 +37,14 @@
 namespace bcache {
 namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
-const std::string HASH_VERSION = "2";
+const std::string HASH_VERSION = "3";
 
 // Categories of options that can be passed to rustc and how we handle them.
 enum class option_type_t : uint8_t {
   UNSUPPORTED,
   UNHANDLED,
   IGNORED,
+  OPAQUE,
   LIBRARY_PATH,
   LIBRARY,
   CRATE_TYPE,
@@ -82,6 +82,7 @@ void get_option_type(const std::string& argument, option_info_t& option_info) {
   const auto& UNSUPPORTED = option_type_t::UNSUPPORTED;
   const auto& UNHANDLED = option_type_t::UNHANDLED;
   const auto& IGNORED = option_type_t::IGNORED;
+  const auto& OPAQUE = option_type_t::OPAQUE;
   const auto& CODE_GEN = option_type_t::CODE_GEN;
 
   static std::unordered_map<std::string, std::tuple<option_type_t, has_argument_t>>
@@ -89,13 +90,13 @@ void get_option_type(const std::string& argument, option_info_t& option_info) {
           {"-", {UNSUPPORTED, NO}},
           {"-h", {UNHANDLED, NO}},
           {"--help", {UNHANDLED, NO}},
-          {"--cfg", {IGNORED, YES}},
+          {"--cfg", {OPAQUE, YES}},
           {"-L", {option_type_t::LIBRARY_PATH, YES}},
           {"-l", {option_type_t::LIBRARY, YES}},
-          {"--check-cfg", {IGNORED, YES}},
+          {"--check-cfg", {OPAQUE, YES}},
           {"--crate-type", {option_type_t::CRATE_TYPE, YES}},
           {"--crate-name", {option_type_t::CRATE_NAME, YES}},
-          {"--edition", {IGNORED, YES}},
+          {"--edition", {OPAQUE, YES}},
           {"--emit", {option_type_t::EMIT, YES}},
           {"--print", {UNHANDLED, YES}},
           {"-g", {CODE_GEN, NO}},
@@ -105,36 +106,47 @@ void get_option_type(const std::string& argument, option_info_t& option_info) {
           {"--explain", {UNHANDLED, YES}},
           {"--test", {UNHANDLED, NO}},
           {"--target", {option_type_t::TARGET, YES}},
-          {"-A", {IGNORED, YES}},
-          {"--allow", {IGNORED, YES}},
-          {"-W", {IGNORED, YES}},
-          {"--warn", {IGNORED, YES}},
-          {"--force-warn", {IGNORED, YES}},
-          {"-D", {IGNORED, YES}},
-          {"--deny", {IGNORED, YES}},
-          {"-F", {IGNORED, YES}},
-          {"--forbid", {IGNORED, YES}},
-          {"--cap-lints", {IGNORED, YES}},
+          {"-A", {OPAQUE, YES}},
+          {"--allow", {OPAQUE, YES}},
+          {"-W", {OPAQUE, YES}},
+          {"--warn", {OPAQUE, YES}},
+          {"--force-warn", {OPAQUE, YES}},
+          {"-D", {OPAQUE, YES}},
+          {"--deny", {OPAQUE, YES}},
+          {"-F", {OPAQUE, YES}},
+          {"--forbid", {OPAQUE, YES}},
+          {"--cap-lints", {OPAQUE, YES}},
           {"-C", {CODE_GEN, YES}},
           {"--codegen", {CODE_GEN, YES}},
           {"-V", {UNHANDLED, NO}},
           {"--version", {UNHANDLED, NO}},
-          {"-v", {IGNORED, NO}},
-          {"--verbose", {IGNORED, NO}},
+          {"-v", {OPAQUE, NO}},
+          {"--verbose", {OPAQUE, NO}},
           {"--extern", {option_type_t::EXTERN, YES}},
           {"--sysroot", {UNSUPPORTED, YES}},
-          {"--error-format", {IGNORED, YES}},
-          {"--json", {IGNORED, YES}},
-          {"--color", {IGNORED, YES}},
+          {"--error-format", {OPAQUE, YES}},
+          {"--json", {OPAQUE, YES}},
+          {"--color", {OPAQUE, YES}},
+          // Cargo derives --diagnostic-width from the terminal width, so hashing it would
+          // invalidate the whole cache on every terminal resize. The cost of ignoring it is that
+          // replayed stderr may be wrapped for a different width.
           {"--diagnostic-width", {IGNORED, YES}},
           {"--remap-path-prefix", {UNSUPPORTED, YES}},
           {"@", {option_type_t::RESPONSE_FILE, NO}},
       };
 
   const auto& result = option_specification.find(argument);
+  if (result != option_specification.end()) {
+    std::tie(option_info.m_type, option_info.m_has_argument) = result->second;
+    return;
+  }
+
+  // An unrecognized option is not a path. We can neither hash it (it may take a separate argument
+  // that we would then mistake for the input file) nor ignore it (it may affect the output), so
+  // treat it as unsupported and fall back to the real compiler.
+  const bool is_option = argument.size() > 1 && argument[0] == '-';
   std::tie(option_info.m_type, option_info.m_has_argument) =
-      (result != option_specification.end()) ? result->second
-                                             : std::make_tuple(option_type_t::PATH, NO);
+      is_option ? std::make_tuple(UNSUPPORTED, NO) : std::make_tuple(option_type_t::PATH, NO);
 }
 
 // Check if an option needs an argument.
@@ -424,6 +436,7 @@ string_list_t rust_wrapper_t::parse_options(const string_list_t& unresolved_argu
   std::string extra_filename;
   std::string output_dir;
   string_list_t externs;
+  string_list_t extern_bindings;
   std::string input;
   std::string dep_info;
 
@@ -464,7 +477,12 @@ string_list_t rust_wrapper_t::parse_options(const string_list_t& unresolved_argu
         errors += ("Unhandled compiler argument " + option.m_option);
         continue;
       case option_type_t::IGNORED:
+        // Excluded from the canonical hash. Anything here needs a justification at its table entry:
+        // an option that affects the output must never end up in this category.
         continue;
+      case option_type_t::OPAQUE:
+        // Hashed as written, with no further interpretation.
+        break;
       case option_type_t::LIBRARY_PATH: {
         string_list_t argument(arg_2, "=");
         const auto& kind = argument.size() == 2 ? argument[1] : "";
@@ -524,7 +542,10 @@ string_list_t rust_wrapper_t::parse_options(const string_list_t& unresolved_argu
           }
         }
         if (argument[0] == "incremental") {
-          debug::log(debug::INFO) << "Incremental compilation requested, but not supported";
+          // Incremental compilation emits an additional artifact tree that we neither enumerate
+          // nor restore, so we can't serve these invocations. Dropping the option instead would
+          // make an incremental and a non-incremental compile share a canonical hash.
+          errors += "Can't cache incremental compilation";
           continue;
         }
         break;
@@ -547,9 +568,15 @@ string_list_t rust_wrapper_t::parse_options(const string_list_t& unresolved_argu
           // If the extern isn't specified with a absolute path, assume that it's relative to the
           // working directory.
           externs += file::join(cwd, extern_lib);
+          // The logical crate name that an artifact is bound to is semantically relevant: the same
+          // set of artifacts bound to different names compiles differently. Since both `externs`
+          // and the bindings are sorted, the name has to be paired with something identifying the
+          // artifact, or a swap of two names would be invisible. The file name is enough, and
+          // unlike the full path it doesn't tie the hash to a specific build directory.
+          extern_bindings += (argument[0] + "=" + file::get_file_part(extern_lib));
         }
-        // The extern and where it's located aren't relevant arguments, their content needs to be
-        // included in both the input files and the preprocessed source.
+        // Where the extern is located isn't a relevant argument, its content is included in both
+        // the input files and the preprocessed source.
         continue;
       }
       case option_type_t::RESPONSE_FILE:
@@ -631,6 +658,12 @@ string_list_t rust_wrapper_t::parse_options(const string_list_t& unresolved_argu
 
   // Cargo doesn't guarantee the order of externs, so we'll sort them now.
   std::sort(externs.begin(), externs.end());
+
+  // The extern bindings are part of the canonical hash, unlike the extern paths.
+  std::sort(extern_bindings.begin(), extern_bindings.end());
+  for (const auto& binding : extern_bindings) {
+    relevant_args += ("--extern-binding=" + binding);
+  }
 
   // Sort static_libraries as well for good measure.
   std::sort(static_libraries.begin(), static_libraries.end());
