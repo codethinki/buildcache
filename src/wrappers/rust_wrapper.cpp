@@ -37,7 +37,7 @@
 namespace bcache {
 namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
-const std::string HASH_VERSION = "3";
+const std::string HASH_VERSION = "4";
 
 // Categories of options that can be passed to rustc and how we handle them.
 enum class option_type_t : uint8_t {
@@ -147,6 +147,60 @@ void get_option_type(const std::string& argument, option_info_t& option_info) {
   const bool is_option = argument.size() > 1 && argument[0] == '-';
   std::tie(option_info.m_type, option_info.m_has_argument) =
       is_option ? std::make_tuple(UNSUPPORTED, NO) : std::make_tuple(option_type_t::PATH, NO);
+}
+
+bool is_library_path_kind(const std::string& kind) {
+  return kind == "dependency" || kind == "crate" || kind == "native" || kind == "framework" ||
+         kind == "all";
+}
+
+bool is_library_kind(const std::string& kind) {
+  return kind == "dylib" || kind == "static" || kind == "framework" || kind == "link-arg";
+}
+
+// Parse the argument of "-L [KIND=]PATH" into its kind and path. A prefix is only a kind if it is
+// one of the kinds that rustc recognizes; otherwise the whole argument is the path, which may
+// itself contain '='. The default kind is "all".
+std::string parse_library_path(const std::string& argument, std::string& kind) {
+  const auto delimiter = argument.find('=');
+  if (delimiter != std::string::npos) {
+    const auto& prefix = argument.substr(0, delimiter);
+    if (is_library_path_kind(prefix)) {
+      kind = prefix;
+      return argument.substr(delimiter + 1);
+    }
+  }
+
+  kind = "all";
+  return argument;
+}
+
+// Parse the argument of "-l [KIND[:MODIFIERS]=]NAME[:RENAME]" into its kind and name. The default
+// kind is "dylib". The modifiers and the rename only affect linking, not which file is found, so
+// they are discarded here; they are still hashed, since "-l" is a relevant argument.
+std::string parse_library(const std::string& argument, std::string& kind) {
+  kind = "dylib";
+  std::string name = argument;
+
+  const auto delimiter = argument.find('=');
+  if (delimiter != std::string::npos) {
+    auto prefix = argument.substr(0, delimiter);
+    const auto modifiers = prefix.find(':');
+    if (modifiers != std::string::npos) {
+      prefix = prefix.substr(0, modifiers);
+    }
+    if (is_library_kind(prefix)) {
+      kind = prefix;
+      name = argument.substr(delimiter + 1);
+    }
+  }
+
+  const auto rename = name.find(':');
+  if (rename != std::string::npos) {
+    name = name.substr(0, rename);
+  }
+
+  return name;
 }
 
 // Check if an option needs an argument.
@@ -360,12 +414,6 @@ std::string rust_wrapper_t::get_program_id() {
     hasher.update_from_file_deterministic(shared_library);
   }
 
-  // Hash all static files by name and contents, ignoring ar specific stuff.
-  for (const auto& static_lib : m_static_libraries) {
-    hasher.update(static_lib);
-    hasher.update_from_file_deterministic(static_lib);
-  }
-
   return hasher.final().as_string();
 }
 
@@ -388,8 +436,25 @@ std::map<std::string, std::string> rust_wrapper_t::get_relevant_env_vars() {
 // This data has been pre-computed by `rust_wrapper_t::parse_arguments` called by
 // `rust_wrapper_t::resolve_args.
 string_list_t rust_wrapper_t::get_input_files() {
-  // Hash all extern libs named on the command line along with the single input source file.
-  return string_list_t{m_input} + m_externs;
+  // Hash all extern libs and native static libraries named on the command line, along with the
+  // single input source file.
+  return string_list_t{m_input} + m_externs + m_static_libraries;
+}
+
+// Only the contents of the native static libraries are hashed: the resolved paths would tie cache
+// entries to a single build root, and the requested names are already covered by "-l" being a
+// relevant argument.
+std::string rust_wrapper_t::get_hash_extra_content() {
+  if (m_static_libraries.size() == 0U) {
+    return std::string();
+  }
+
+  hasher_t hasher;
+  for (const auto& static_lib : m_static_libraries) {
+    hasher.update_from_file_deterministic(static_lib);
+  }
+
+  return hasher.final().as_string();
 }
 
 static std::string preprocess_file(const std::string& file) {
@@ -484,20 +549,20 @@ string_list_t rust_wrapper_t::parse_options(const string_list_t& unresolved_argu
         // Hashed as written, with no further interpretation.
         break;
       case option_type_t::LIBRARY_PATH: {
-        string_list_t argument(arg_2, "=");
-        const auto& kind = argument.size() == 2 ? argument[1] : "";
-        if (kind.empty() || kind == "native" || kind == "all") {
-          static_library_paths += argument[argument.size() - 1];
+        std::string kind;
+        const auto& path = parse_library_path(arg_2, kind);
+        if (kind == "native" || kind == "all") {
+          static_library_paths += path;
         }
-        // The paths to where we find the static libraries isn't a relevant argument, since the
-        // contents of the static libraries are used to create the program id.
+        // Where we find the static libraries isn't a relevant argument. Their contents are hashed
+        // as invocation input instead, which is what actually affects the result.
         continue;
       }
       case option_type_t::LIBRARY: {
-        string_list_t argument(arg_2, "=");
-        const auto& kind = argument.size() == 2 ? argument[1] : "";
+        std::string kind;
+        const auto& name = parse_library(arg_2, kind);
         if (kind == "static") {
-          static_library_names += argument[argument.size() - 1];
+          static_library_names += name;
         }
         break;
       }
@@ -637,18 +702,31 @@ string_list_t rust_wrapper_t::parse_options(const string_list_t& unresolved_argu
     panic(crate_name, "--crate-type required to cache cargo/rustc compilation");
   }
 
-  // Prepare a list of all known static libraries.
+  // Resolve every static library named on the command line. The search order matters: the first
+  // match in "-L" order wins, just like in rustc.
   for (const auto& name : static_library_names) {
+    std::string resolved;
     for (const auto& path : static_library_paths) {
-      for (const auto& lib_path_format : {string_list_t{"lib", path, ".a"},
-                                          string_list_t{path, ".lib"},
-                                          string_list_t{path, ".a"}}) {
-        const auto& lib_path = lib_path_format.join("");
+      for (const auto& file_name : {"lib" + name + ".a", name + ".lib", name + ".a"}) {
+        const auto& lib_path = file::join(path, file_name);
         if (file::file_exists(lib_path)) {
-          static_libraries += lib_path;
+          resolved = lib_path;
+          break;
         }
       }
+      if (!resolved.empty()) {
+        break;
+      }
     }
+
+    // A library that we can't resolve can't be hashed, and rustc may still find it (e.g. in a
+    // system directory that wasn't named by "-L"). Decline the invocation rather than cache a
+    // result that a change to that library wouldn't invalidate.
+    if (resolved.empty()) {
+      panic(crate_name, "Can't resolve static library " + name);
+    }
+
+    static_libraries += resolved;
   }
 
   // If dep_info is to be emitted, figure out the name of the output file.
