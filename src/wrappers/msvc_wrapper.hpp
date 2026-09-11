@@ -42,6 +42,7 @@ private:
   std::string get_hash_extra_content() override;
   string_list_t get_input_files() override;
   std::string preprocess_source() override;
+  std::string get_post_preprocess_hash_content() override;
   void finalize_after_hit() override;
   sys::run_result_t run_for_miss() override;
 };
