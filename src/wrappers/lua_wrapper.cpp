@@ -730,6 +730,13 @@ std::string lua_wrapper_t::preprocess_source() {
   return program_wrapper_t::preprocess_source();
 }
 
+std::string lua_wrapper_t::get_post_preprocess_hash_content() {
+  if (m_runner.call("get_post_preprocess_hash_content")) {
+    return pop_string(m_runner.state());
+  }
+  return program_wrapper_t::get_post_preprocess_hash_content();
+}
+
 void lua_wrapper_t::finalize_after_hit() {
   if (m_runner.call("finalize_after_hit")) {
     return;
