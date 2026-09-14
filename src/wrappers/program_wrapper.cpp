@@ -163,6 +163,11 @@ bool program_wrapper_t::handle_command(int& return_code) {
     hasher.update(preprocess_source());
     PERF_STOP(PREPROCESS);
 
+    // Mix in any wrapper-specific content that can only be determined post-preprocessing (now that
+    // m_implicit_input_files is populated). Preprocessor-mode key only - direct mode validates the
+    // implicit inputs (see lookup_direct). Empty for wrappers/commands that don't need it.
+    hasher.update(get_post_preprocess_hash_content());
+
     // Finalize the hash.
     const auto hash = hasher.final().as_string();
 
@@ -298,6 +303,11 @@ string_list_t program_wrapper_t::get_input_files() {
 
 std::string program_wrapper_t::preprocess_source() {
   // Default: There is no prepocessing step.
+  return std::string();
+}
+
+std::string program_wrapper_t::get_post_preprocess_hash_content() {
+  // Default: no additional post-preprocess content to hash.
   return std::string();
 }
 

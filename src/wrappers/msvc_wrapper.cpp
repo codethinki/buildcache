@@ -494,6 +494,29 @@ std::string msvc_wrapper_t::preprocess_source() {
   return result.std_out;
 }
 
+std::string msvc_wrapper_t::get_post_preprocess_hash_content() {
+  // For a /Yc (PCH-creation) compile the .pch is registered as a cached build output (see
+  // get_build_files), so a cache hit RESTORES a stored .pch. But the .pch snapshots the COMPLETE
+  // preprocessor/declaration state of the header closure - including macros and declarations this
+  // TU never expands itself (they are consumed by OTHER /Yu units). The preprocessed output that
+  // keys the preprocessor mode is blind to those, so renaming such a symbol in a PCH header leaves
+  // the key unchanged -> false hit -> a stale .pch is restored (with a fresh mtime) and every /Yu
+  // consumer then fails to compile against it. Fold each implicit include's CONTENT hash into the
+  // key so the PCH entry tracks any header change - what direct mode already validates, applied
+  // here to the preprocessor-mode fall-back too. m_implicit_input_files is populated by the
+  // preceding preprocess_source(); we only hash content (not paths), so the key stays portable.
+  const auto is_yc_arg = [](const std::string& arg) { return arg_starts_with(arg, "Yc"); };
+  if (std::find_if(m_args.begin(), m_args.end(), is_yc_arg) == m_args.end()) {
+    return std::string();
+  }
+
+  hasher_t inc_hasher;
+  for (const auto& include : m_implicit_input_files) {
+    inc_hasher.update_from_file(include);
+  }
+  return inc_hasher.final().as_string();
+}
+
 void msvc_wrapper_t::finalize_after_hit() {
   if (!has_show_includes(m_args)) {
     return;

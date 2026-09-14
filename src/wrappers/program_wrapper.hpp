@@ -167,6 +167,15 @@ protected:
   /// @throws runtime_error if the request could not be completed.
   virtual std::string preprocess_source();
 
+  /// @brief Get additional wrapper-specific content hash, computed AFTER preprocessing.
+  ///
+  /// Counterpart to @c get_hash_extra_content for content that can only be determined once @c
+  /// preprocess_source has run (so that @c m_implicit_input_files is populated). Mixed into the
+  /// preprocessor-mode cache key only - direct mode validates implicit inputs separately. Called
+  /// after @c preprocess_source, before the preprocessor-mode hash is finalized.
+  /// @returns a hash string to mix into the cache key, or an empty string if none.
+  virtual std::string get_post_preprocess_hash_content();
+
   /// @brief Do final work after a cache hit.
   ///
   /// This is an excellent place to create dynamically generated build artifacts that are not
