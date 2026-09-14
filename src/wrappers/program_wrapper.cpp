@@ -82,6 +82,17 @@ bool program_wrapper_t::handle_command(int& return_code) {
     const auto expected_files = get_build_files();
     PERF_STOP(GET_BUILD_FILES);
 
+    // If any of the expected output files is the null device (e.g. compiler feature probes
+    // that do "-c ... -o /dev/null"), there is nothing meaningful to cache. Furthermore the
+    // temporary file logic would try to write next to the output (i.e. in /dev), which fails.
+    // Decline to handle the command so that it falls back to direct execution.
+    for (const auto& expected_file : expected_files) {
+      if (file::is_null_device(expected_file.second.path())) {
+        debug::log(debug::DEBUG) << "Output is the null device; not caching, running directly.";
+        return false;
+      }
+    }
+
     // Start a hash.
     hasher_t hasher;
 

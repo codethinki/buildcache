@@ -418,6 +418,14 @@ std::string get_dir_part(const std::string& path) {
   return (pos != std::string::npos) ? path.substr(0, pos) : std::string();
 }
 
+bool is_null_device(const std::string& path) {
+#if defined(_WIN32)
+  return lower_case(path) == "nul";
+#else
+  return path == "/dev/null";
+#endif
+}
+
 std::string get_temp_dir() {
 #if defined(_WIN32)
   WCHAR buf_arr[MAX_PATH + 1];

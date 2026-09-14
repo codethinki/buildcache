@@ -103,6 +103,23 @@ TEST_CASE("tmp_file_t produces expected results") {
   }
 }
 
+TEST_CASE("is_null_device produces expected results") {
+#if defined(_WIN32)
+  CHECK_EQ(file::is_null_device("NUL"), true);
+  CHECK_EQ(file::is_null_device("nul"), true);
+  CHECK_EQ(file::is_null_device("Nul"), true);
+  CHECK_EQ(file::is_null_device("NULL"), false);
+  CHECK_EQ(file::is_null_device("C:\\foo.obj"), false);
+#else
+  CHECK_EQ(file::is_null_device("/dev/null"), true);
+  CHECK_EQ(file::is_null_device("/dev/nullx"), false);
+  CHECK_EQ(file::is_null_device("/dev/null2"), false);
+  CHECK_EQ(file::is_null_device("null"), false);
+  CHECK_EQ(file::is_null_device("/tmp/foo.o"), false);
+  CHECK_EQ(file::is_null_device(""), false);
+#endif
+}
+
 TEST_CASE("filter_t: ALL filter produces expected results") {
   SUBCASE("ALL filter works") {
     const file::filter_t filter = file::filter_t();
