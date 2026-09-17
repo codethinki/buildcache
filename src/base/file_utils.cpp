@@ -17,6 +17,13 @@
 //  3. This notice may not be removed or altered from any source distribution.
 //--------------------------------------------------------------------------------------------------
 
+// Enable 64-bit off_t/fstat/mmap on POSIX systems, even when building as a 32-bit binary.
+#ifndef _WIN32
+#ifndef _FILE_OFFSET_BITS
+#define _FILE_OFFSET_BITS 64
+#endif
+#endif
+
 #include <base/file_utils.hpp>
 
 #include <base/debug_utils.hpp>
@@ -30,6 +37,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -47,9 +55,12 @@
 #undef ERROR
 #undef log
 #else
+#include <cerrno>
 #include <climits>
 #include <cstdlib>
 #include <dirent.h>
+#include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/time.h>
 #include <unistd.h>
 #include <utime.h>
@@ -84,6 +95,13 @@ const char PATH_DELIMITER_CHR = ';';
 const char PATH_DELIMITER_CHR = ':';
 #endif
 const auto PATH_DELIMITER = std::string(1, PATH_DELIMITER_CHR);
+
+// A platform specific file handle.
+#ifdef _WIN32
+using file_handle_t = HANDLE;
+#else
+using file_handle_t = int;
+#endif
 
 // This is a static variable that holds a strictly incrementing number used for generating unique
 // temporary file names.
@@ -208,6 +226,38 @@ bool is_absolute_path(const std::string& path) {
 
 bool is_relateive_path(const std::string& path) {
   return get_last_path_separator_pos(path) != std::string::npos;
+}
+
+bool read_direct(file_handle_t file_handle, const size_t size, std::string& result) {
+  result.resize(static_cast<std::string::size_type>(size));
+  size_t bytes_left = size;
+  while (bytes_left != 0U) {
+    auto* ptr = &result[size - bytes_left];
+#ifdef _WIN32
+    const auto chunk_size =
+        static_cast<DWORD>(std::min<size_t>(bytes_left, static_cast<size_t>(MAXDWORD)));
+    DWORD bytes_read = 0;
+    if ((ReadFile(file_handle, ptr, chunk_size, &bytes_read, nullptr) == FALSE) ||
+        (bytes_read == 0U)) {
+      return false;
+    }
+#else
+    const auto bytes_read = ::read(file_handle, ptr, bytes_left);
+    if (bytes_read < 0) {
+      // Retry if we were interrupted by a signal; otherwise this is a genuine read error.
+      if (errno == EINTR) {
+        continue;
+      }
+      return false;
+    }
+    if (bytes_read == 0) {
+      // Unexpected EOF (the file shrank since we determined its size).
+      return false;
+    }
+#endif
+    bytes_left -= static_cast<size_t>(bytes_read);
+  }
+  return true;
 }
 
 }  // namespace
@@ -842,43 +892,110 @@ void touch(const std::string& path) {
 }
 
 std::string read(const std::string& path) {
-  FILE* f;
-
-// Open the file.
 #ifdef _WIN32
-  const auto err = _wfopen_s(&f, utf8_to_ucs2(path).c_str(), L"rb");
-  if (err != 0) {
+  const HANDLE file_handle = CreateFileW(utf8_to_ucs2(path).c_str(),
+                                         GENERIC_READ,
+                                         FILE_SHARE_READ,
+                                         nullptr,
+                                         OPEN_EXISTING,
+                                         FILE_ATTRIBUTE_NORMAL,
+                                         nullptr);
+  if (file_handle == INVALID_HANDLE_VALUE) {
     throw std::runtime_error("Unable to open the file.");
   }
-#else
-  f = std::fopen(path.c_str(), "rb");
-  if (f == nullptr) {
-    throw std::runtime_error("Unable to open the file.");
-  }
-#endif
 
-  // Get file size.
-  std::fseek(f, 0, SEEK_END);
-  const auto file_size = static_cast<size_t>(std::ftell(f));
-  std::fseek(f, 0, SEEK_SET);
-
-  // Read the data into a string.
-  std::string str;
-  str.resize(static_cast<std::string::size_type>(file_size));
-  auto bytes_left = file_size;
-  while ((bytes_left != 0U) && (std::feof(f) == 0)) {
-    auto* ptr = &str[file_size - bytes_left];
-    const auto bytes_read = std::fread(ptr, 1, bytes_left, f);
-    bytes_left -= bytes_read;
-  }
-
-  // Close the file.
-  std::fclose(f);
-
-  if (bytes_left != 0U) {
+  LARGE_INTEGER file_size;
+  if (GetFileSizeEx(file_handle, &file_size) == FALSE) {
+    CloseHandle(file_handle);
     throw std::runtime_error("Unable to read the file.");
   }
 
+  if ((file_size.QuadPart == 0) && (GetFileType(file_handle) == FILE_TYPE_DISK)) {
+    CloseHandle(file_handle);
+    return std::string();
+  }
+
+  // Guard against size_t overflow on 32-bit systems.
+  if (static_cast<uint64_t>(file_size.QuadPart) >
+      static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
+    CloseHandle(file_handle);
+    throw std::runtime_error("The file is too large to read.");
+  }
+
+  constexpr size_t MMAP_THRESHOLD_SIZE = 1024U * 1024U;
+
+  const auto size = static_cast<size_t>(file_size.QuadPart);
+  std::string str;
+  bool success = false;
+  if (size < MMAP_THRESHOLD_SIZE) {
+    success = read_direct(file_handle, size, str);
+  } else {
+    const HANDLE mapping_handle =
+        CreateFileMappingW(file_handle, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    if (mapping_handle != nullptr) {
+      const auto* mapped_data =
+          static_cast<const char*>(MapViewOfFile(mapping_handle, FILE_MAP_READ, 0, 0, 0));
+      if (mapped_data != nullptr) {
+        str.assign(mapped_data, static_cast<std::string::size_type>(size));
+        UnmapViewOfFile(mapped_data);
+        success = true;
+      }
+      CloseHandle(mapping_handle);
+    }
+    if (!success) {
+      // Fall back to a direct read using the same file handle.
+      success = read_direct(file_handle, size, str);
+    }
+  }
+  CloseHandle(file_handle);
+#else
+  const int fd = open(path.c_str(), O_RDONLY);
+  if (fd == -1) {
+    throw std::runtime_error("Unable to open the file.");
+  }
+
+  struct stat file_stat;
+  if (fstat(fd, &file_stat) != 0) {
+    close(fd);
+    throw std::runtime_error("Unable to read the file.");
+  }
+
+  if ((file_stat.st_size == 0) && S_ISREG(file_stat.st_mode)) {
+    close(fd);
+    return std::string();
+  }
+
+  // Guard against size_t overflow on 32-bit systems.
+  if (static_cast<uint64_t>(file_stat.st_size) >
+      static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
+    close(fd);
+    throw std::runtime_error("The file is too large to read.");
+  }
+
+  constexpr size_t MMAP_THRESHOLD_SIZE = 1024U * 1024U;
+
+  const auto size = static_cast<size_t>(file_stat.st_size);
+  std::string str;
+  bool success = false;
+  if (size < MMAP_THRESHOLD_SIZE) {
+    success = read_direct(fd, size, str);
+  } else {
+    void* mapped_data = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (mapped_data != MAP_FAILED) {
+      str.assign(static_cast<const char*>(mapped_data), size);
+      munmap(mapped_data, size);
+      success = true;
+    } else {
+      // Fall back to a direct read using the same file descriptor.
+      success = read_direct(fd, size, str);
+    }
+  }
+  close(fd);
+#endif
+
+  if (!success) {
+    throw std::runtime_error("Unable to read the file.");
+  }
   return str;
 }
 
