@@ -23,13 +23,23 @@
 #include <base/file_utils.hpp>
 #include <base/unicode_utils.hpp>
 
+#include <regex>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 namespace bcache {
 namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
-const std::string HASH_VERSION = "1";
+const std::string HASH_VERSION = "2";
+
+// Matches the "#line <N> "<path>"" directives that Cppcheck emits in its preprocessed ("-E")
+// output whenever it crosses a file boundary (e.g. entering/leaving an included header).
+const std::regex LINE_DIRECTIVE_RE(R"re(^#line\s+\d+\s+"(.*)"\s*$)re");
+
+// A suppression comment (e.g. "// cppcheck-suppress <id>", "// cppcheck-suppress-begin <id>" or
+// "// cppcheck-suppress-end <id>") always contains this substring.
+const std::string SUPPRESS_MARKER = "cppcheck-suppress";
 
 bool is_source_file(const std::string& arg) {
   static const std::set<std::string> source_exts = {
@@ -111,6 +121,46 @@ bool is_supported_arg(const std::string& arg) {
   };
   return (supported.find(arg) != supported.end()) || is_source_file(arg);
 }
+
+std::set<std::string> get_referenced_files(const string_list_t& source_files,
+                                           const std::string& preprocessed_source) {
+  // Seed the result with the main source file(s) given on the command line. This is required
+  // (not just belt-and-braces): if a source file has no #include statements at all, Cppcheck's
+  // "-E" output will not contain a single "#line" directive, so the main file would otherwise go
+  // undetected.
+  std::set<std::string> files(source_files.begin(), source_files.end());
+
+  // Cppcheck emits a "#line <N> "<path>"" directive whenever it crosses a file boundary in its
+  // preprocessed output (e.g. when entering or leaving an included header), so we can recover the
+  // full set of transitively included (local) files by scanning for those directives.
+  std::istringstream iss(preprocessed_source);
+  std::string line;
+  std::smatch match;
+  while (std::getline(iss, line)) {
+    if (std::regex_match(line, match, LINE_DIRECTIVE_RE)) {
+      files.insert(match[1].str());
+    }
+  }
+
+  return files;
+}
+
+std::string get_suppress_comments(const std::string& file_path) {
+  if (!file::file_exists(file_path)) {
+    return std::string();
+  }
+  std::string result;
+  std::istringstream iss(file::read(file_path));
+  std::string line;
+  int line_no = 0;
+  while (std::getline(iss, line)) {
+    ++line_no;
+    if (line.find(SUPPRESS_MARKER) != std::string::npos) {
+      result += std::to_string(line_no) + ":" + line + "\n";
+    }
+  }
+  return result;
+}
 }  // Namespace
 
 string_list_t cppcheck_wrapper_t::arg_pair_t::get() const {
@@ -186,6 +236,16 @@ string_list_t cppcheck_wrapper_t::make_preprocessor_cmd() {
   preprocess_args += std::string("-E");
 
   return preprocess_args;
+}
+
+string_list_t cppcheck_wrapper_t::get_source_file_args() const {
+  string_list_t source_files;
+  for (const auto& arg_pair : m_arg_pairs) {
+    if (arg_pair.opt.empty() && is_source_file(arg_pair.arg)) {
+      source_files += arg_pair.arg;
+    }
+  }
+  return source_files;
 }
 
 void cppcheck_wrapper_t::resolve_args() {
@@ -274,9 +334,24 @@ std::string cppcheck_wrapper_t::preprocess_source() {
   auto result = run_result.std_out;
 
   // Include any suppression lists in the hash by appending them to the preprocessed source.
+  bool has_inline_suppr = false;
   for (const auto& arg_pair : m_arg_pairs) {
     if ((arg_pair.arg == "--suppressions-list") || (arg_pair.arg == "--suppress-xml")) {
       result += "\1\2\3" + file::read(arg_pair.opt);
+    }
+    if (arg_pair.arg == "--inline-suppr") {
+      has_inline_suppr = true;
+    }
+  }
+
+  // If inline suppressions are enabled, they can affect Cppcheck's output (e.g. via
+  // "// cppcheck-suppress <id>" comments), but they are stripped from the preprocessed ("-E")
+  // output above. Recover them from the raw (unpreprocessed) source and header files, and mix
+  // them into the hashed content, so that changing a suppression comment invalidates the cache.
+  if (has_inline_suppr) {
+    const auto files = get_referenced_files(get_source_file_args(), result);
+    for (const auto& file_path : files) {
+      result += "\1\2\3" + get_suppress_comments(file_path);
     }
   }
 

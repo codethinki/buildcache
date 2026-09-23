@@ -41,6 +41,7 @@ private:
 
   void parse_arguments();
   string_list_t make_preprocessor_cmd();
+  string_list_t get_source_file_args() const;
 
   void resolve_args() override;
   std::map<std::string, expected_file_t> get_build_files() override;
