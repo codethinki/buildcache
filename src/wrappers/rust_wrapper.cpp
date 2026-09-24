@@ -809,17 +809,23 @@ void rust_wrapper_t::process_implicit_input_files_and_relevant_env_vars() {
   file::tmp_file_t tmp_file(sys::get_local_temp_folder(), ".d");
 
   // When calling rustc with "--emit=dep-info" we need to remove existing "--emit" along with
-  // "--out-dir".
+  // "--out-dir". We also remove "-C extra-filename", which rustc ignores (with a warning) when
+  // "-o" is given.
   string_list_t filtered_args;
-  bool to_remove = false;
-  std::for_each(m_args.begin(), m_args.end(), [&to_remove, &filtered_args](const std::string& arg) {
-    if (to_remove || arg == "--emit" || arg == "--out-dir") {
-      to_remove = !to_remove;
-      return;
+  for (size_t i = 0; i < m_args.size(); ++i) {
+    const auto& arg = m_args[i];
+    if (arg == "--emit" || arg == "--out-dir") {
+      ++i;
+      continue;
+    }
+    if ((arg == "-C" || arg == "--codegen") && i + 1 < m_args.size() &&
+        m_args[i + 1].compare(0, 15, "extra-filename=") == 0) {
+      ++i;
+      continue;
     }
 
     filtered_args += arg;
-  });
+  }
 
   // Create the arguments list.
   filtered_args += {"-o", tmp_file.path(), "--emit=dep-info"};
