@@ -44,9 +44,11 @@ private:
   string_list_t get_source_file_args() const;
 
   void resolve_args() override;
+  string_list_t get_capabilities() override;
   std::map<std::string, expected_file_t> get_build_files() override;
   std::string get_program_id() override;
   string_list_t get_relevant_arguments() override;
+  string_list_t get_input_files() override;
   std::string preprocess_source() override;
 
   std::vector<arg_pair_t> m_arg_pairs;
