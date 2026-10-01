@@ -37,6 +37,7 @@ protected:
   std::map<std::string, expected_file_t> get_build_files() override;
   std::string get_program_id() override;
   string_list_t get_relevant_arguments() override;
+  string_list_t get_relevant_direct_mode_arguments() override;
   string_list_t get_input_files() override;
   std::string preprocess_source() override;
   void finalize_after_hit() override;

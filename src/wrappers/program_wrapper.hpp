@@ -137,6 +137,19 @@ protected:
   /// step).
   virtual string_list_t get_relevant_arguments();
 
+  /// @brief Get relevant command line arguments for direct mode hashing.
+  /// @returns filtered command line arguments.
+  /// @throws runtime_error if the request could not be completed.
+  ///
+  /// @note Unlike get_relevant_arguments(), this list must retain things like compilation defines
+  /// and include paths, since there is no preprocessing step in direct mode to otherwise capture
+  /// their effect. However, arguments that only control *where output is written* (e.g. an object
+  /// file or report file path) and have no bearing on the cached result should still be excluded,
+  /// since a value that changes on every invocation (e.g. a randomly generated temporary path)
+  /// would otherwise prevent direct mode from ever hitting the cache. The default implementation
+  /// returns the full, unfiltered argument list.
+  virtual string_list_t get_relevant_direct_mode_arguments();
+
   /// @brief Get relevant environment variables for hashing.
   /// @returns relevant environment variables and their values.
   /// @throws runtime_error if the request could not be completed.

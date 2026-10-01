@@ -131,9 +131,11 @@ bool program_wrapper_t::handle_command(int& return_code) {
           hasher_t dm_hasher = hasher;
           dm_hasher.inject_separator();
 
-          // Hash the complete command line, as we need things like defines that are usually
-          // filtered by get_relevant_arguments().
-          dm_hasher.update(m_args);
+          // Hash the command line arguments that are relevant for direct mode. Unlike
+          // get_relevant_arguments(), this normally keeps things like defines and include paths,
+          // but output paths (e.g. -o foo.o) can typically be excluded, provided that they do not
+          // alter the output.
+          dm_hasher.update(get_relevant_direct_mode_arguments());
 
           // Hash all the input files.
           PERF_START(HASH_INPUT_FILES);
@@ -291,6 +293,11 @@ std::string program_wrapper_t::get_program_id() {
 }
 
 string_list_t program_wrapper_t::get_relevant_arguments() {
+  // Default: All arguments are relevant.
+  return m_args;
+}
+
+string_list_t program_wrapper_t::get_relevant_direct_mode_arguments() {
   // Default: All arguments are relevant.
   return m_args;
 }

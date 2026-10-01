@@ -336,6 +336,30 @@ string_list_t cppcheck_wrapper_t::get_relevant_arguments() {
   return filtered_args;
 }
 
+string_list_t cppcheck_wrapper_t::get_relevant_direct_mode_arguments() {
+  string_list_t filtered_args;
+
+  // The first argument is the compiler binary without the path.
+  filtered_args += file::get_file_part(m_args[0]);
+
+  // Note: Unlike get_relevant_arguments(), we keep -I/-D/-U here, since there is no preprocessing
+  // step to otherwise capture their effect on the (direct mode) cache key. We only need to strip
+  // arguments that purely control where output is written, since such a value may differ on every
+  // invocation (e.g. a randomly generated temporary file path) without affecting the cached
+  // result, which would otherwise prevent direct mode from ever hitting the cache.
+  for (const auto& arg_pair : m_arg_pairs) {
+    if (arg_pair.arg == "--output-file") {
+      // Special case: We want to know that we used --output-file, as it affects the program
+      // output, but we are NOT interested in the output file name at this stage.
+      filtered_args += arg_pair.arg;
+    } else {
+      filtered_args += arg_pair.get();
+    }
+  }
+
+  return filtered_args;
+}
+
 string_list_t cppcheck_wrapper_t::get_input_files() {
   string_list_t input_files;
   for (const auto& path : get_source_file_args()) {
