@@ -71,6 +71,7 @@ int64_t s_max_cache_size;
 int64_t s_max_local_entry_size;
 int64_t s_max_remote_entry_size;
 bool s_perf;
+std::string s_perf_file;
 std::string s_prefix;
 bool s_read_only;
 bool s_read_only_remote;
@@ -159,6 +160,7 @@ void set_defaults() noexcept {
   s_max_local_entry_size = DEFAULT_MAX_LOCAL_ENTRY_SIZE;
   s_max_remote_entry_size = DEFAULT_MAX_REMOTE_ENTRY_SIZE;
   s_perf = false;
+  s_perf_file = std::string();
   s_prefix = std::string();
   s_read_only = false;
   s_read_only_remote = false;
@@ -323,6 +325,13 @@ void load_from_file(const std::string& file_name) {
     const auto* node = cJSON_GetObjectItemCaseSensitive(root, "perf");
     if (cJSON_IsBool(node) != 0) {
       s_perf = (cJSON_IsTrue(node) != 0);
+    }
+  }
+
+  {
+    const auto* node = cJSON_GetObjectItemCaseSensitive(root, "perf_file");
+    if ((cJSON_IsString(node) != 0) && node->valuestring != nullptr) {
+      s_perf_file = std::string(node->valuestring);
     }
   }
 
@@ -604,6 +613,13 @@ void init(const char* bcache_dir) {
     }
 
     {
+      const env_var_t env("BUILDCACHE_PERF_FILE");
+      if (env) {
+        s_perf_file = env.as_string();
+      }
+    }
+
+    {
       const env_var_t env("BUILDCACHE_PREFIX");
       if (env) {
         s_prefix = env.as_string();
@@ -788,6 +804,11 @@ int64_t max_remote_entry_size() {
 
 bool perf() {
   return s_perf;
+}
+
+const std::string& perf_file() {
+  // Default to the debug log file if no dedicated perf file was configured.
+  return s_perf_file.empty() ? s_log_file : s_perf_file;
 }
 
 const std::string& prefix() {

@@ -117,6 +117,10 @@ int64_t max_remote_entry_size();
 /// @returns true if performance profiling output is enabled.
 bool perf();
 
+/// @returns the perf report file (falls back to log_file() if not explicitly set; empty means
+/// stderr).
+const std::string& perf_file();
+
 /// @returns the compiler execution prefix command.
 const std::string& prefix();
 
