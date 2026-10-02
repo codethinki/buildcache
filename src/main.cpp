@@ -226,6 +226,7 @@ std::unique_ptr<bcache::program_wrapper_t> find_suitable_wrapper(
               << ")\n";
     std::cout << "  BUILDCACHE_PERF:                   "
               << (bcache::config::perf() ? "true" : "false") << "\n";
+    std::cout << "  BUILDCACHE_PERF_FILE:              " << bcache::config::perf_file() << "\n";
     std::cout << "  BUILDCACHE_PREFIX:                 " << bcache::config::prefix() << "\n";
     std::cout << "  BUILDCACHE_READ_ONLY:              "
               << (bcache::config::read_only() ? "true" : "false") << "\n";

@@ -37,7 +37,8 @@ documentation):
 | get_capabilities() | A list of supported capabilities | An empty table |
 | get_build_files() | A table of build result files | An empty table |
 | get_program_id() | A unique program identification | The MD4 hash of the program binary |
-| get_relevant_arguments() | Arguments that can affect the build output | All arguments |
+| get_relevant_arguments() | Arguments that can affect the build output in preprocessor mode | All arguments |
+| get_relevant_direct_mode_arguments()\*\*\* | Arguments that can affect the build output in direct mode | All arguments |
 | get_relevant_env_vars() | Environment variables that can affect the build output | An empty table |
 | get_hash_extra_content() | Extra wrapper-specific content to mix into the cache key | An empty string |
 | get_input_files()\* | Get the paths to the input files for the command | And empty table |
@@ -48,6 +49,12 @@ documentation):
 
 \*: `get_input_files` is only used in direct mode, which requires that
 `direct_mode` is reported by `get_capabilities`.
+
+\*\*\*: `get_relevant_direct_mode_arguments` is only used in direct mode. Unlike
+`get_relevant_arguments`, arguments that only affect where output is written (e.g.
+an object file or report file path) should still be excluded, since a value that
+changes on every invocation (e.g. a randomly generated temporary path) would
+otherwise prevent direct mode from ever hitting the cache.
 
 \*\*: `run_for_miss`, when defined, shall run the actual command (as specified by
 `m_args`) if a cache miss occurs. The return value shall be a table consisting of

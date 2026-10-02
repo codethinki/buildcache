@@ -702,6 +702,13 @@ string_list_t lua_wrapper_t::get_relevant_arguments() {
   return program_wrapper_t::get_relevant_arguments();
 }
 
+string_list_t lua_wrapper_t::get_relevant_direct_mode_arguments() {
+  if (m_runner.call("get_relevant_direct_mode_arguments")) {
+    return pop_string_list(m_runner.state());
+  }
+  return program_wrapper_t::get_relevant_direct_mode_arguments();
+}
+
 std::map<std::string, std::string> lua_wrapper_t::get_relevant_env_vars() {
   if (m_runner.call("get_relevant_env_vars")) {
     return pop_map(m_runner.state());

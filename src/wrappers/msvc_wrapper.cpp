@@ -409,6 +409,35 @@ string_list_t msvc_wrapper_t::get_relevant_arguments() {
   return filtered_args;
 }
 
+string_list_t msvc_wrapper_t::get_relevant_direct_mode_arguments() {
+  string_list_t filtered_args;
+
+  // The first argument is the compiler binary without the path.
+  filtered_args += file::get_file_part(m_args[0]);
+
+  // Note: Unlike get_relevant_arguments(), we keep most /F* arguments here (e.g. /FI, /Fd, /Fp),
+  // since there is no preprocessing step to otherwise capture their effect on the (direct mode)
+  // cache key (e.g. /FI force-includes a header whose content would otherwise go unaccounted for).
+  // We only strip /Fo (object file path) and /Fe (executable file path), since they purely control
+  // where output is written and may differ on every invocation (e.g. a generated temporary path)
+  // without affecting the cached result.
+  // Note: We always skip the first arg since we have handled it already.
+  bool skip_next_arg = true;
+  for (const auto& arg : m_args) {
+    if (!skip_next_arg) {
+      const bool is_unwanted_arg = arg_starts_with(arg, "Fo") || arg_starts_with(arg, "Fe");
+
+      if (!is_unwanted_arg) {
+        filtered_args += arg;
+      }
+    } else {
+      skip_next_arg = false;
+    }
+  }
+
+  return filtered_args;
+}
+
 std::map<std::string, std::string> msvc_wrapper_t::get_relevant_env_vars() {
   // According to this: https://msdn.microsoft.com/en-us/library/kezkeayy.aspx
   // ...the following environment variables are relevant for compilation results: CL, _CL_

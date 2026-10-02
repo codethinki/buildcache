@@ -19,12 +19,14 @@
 
 #include <sys/perf_utils.hpp>
 
+#include <base/file_utils.hpp>
 #include <base/unicode_utils.hpp>
 #include <config/configuration.hpp>
 
 #include <chrono>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 
 namespace bcache {
 namespace perf {
@@ -73,36 +75,47 @@ void stop(const int64_t start_time, const id_t id) {
 
 void report() {
   if (config::perf()) {
-    // Set format.
-    std::ios old_fmt(nullptr);
-    old_fmt.copyfmt(std::cerr);
-    std::cerr << std::setiosflags(std::ios::fixed) << std::setprecision(1);
+    // Build the formatted report into a string, so that it can either be written to stderr or
+    // appended to a file as a single, atomic block (avoiding interleaving with other concurrent
+    // BuildCache processes that may be writing to the same file).
+    std::ostringstream ss;
+    ss << std::setiosflags(std::ios::fixed) << std::setprecision(1);
 
-    std::cerr << "Find exectuable:         " << perf_us_t(ID_FIND_EXECUTABLE) << "\n";
-    std::cerr << "Find wrapper:            " << perf_us_t(ID_FIND_WRAPPER) << "\n";
-    std::cerr << "Lua - Init:              " << perf_us_t(ID_LUA_INIT) << "\n";
-    std::cerr << "Lua - Load script:       " << perf_us_t(ID_LUA_LOAD_SCRIPT) << "\n";
-    std::cerr << "Lua - Run:               " << perf_us_t(ID_LUA_RUN) << "\n";
-    std::cerr << "Resolve args:            " << perf_us_t(ID_RESOLVE_ARGS) << "\n";
-    std::cerr << "Get capabilities:        " << perf_us_t(ID_GET_CAPABILITIES) << "\n";
-    std::cerr << "Get build files:         " << perf_us_t(ID_GET_BUILD_FILES) << "\n";
-    std::cerr << "Hash extra files:        " << perf_us_t(ID_HASH_EXTRA_FILES) << "\n";
-    std::cerr << "Get program id:          " << perf_us_t(ID_GET_PRG_ID) << "\n";
-    std::cerr << "Filter arguments:        " << perf_us_t(ID_FILTER_ARGS) << "\n";
-    std::cerr << "Hash input files (DM):   " << perf_us_t(ID_HASH_INPUT_FILES) << "\n";
-    std::cerr << "Hash include files (DM): " << perf_us_t(ID_HASH_INCLUDE_FILES) << "\n";
-    std::cerr << "Preprocess:              " << perf_us_t(ID_PREPROCESS) << "\n";
-    std::cerr << "Cache lookup:            " << perf_us_t(ID_CACHE_LOOKUP) << "\n";
-    std::cerr << "Retreive cached files:   " << perf_us_t(ID_RETRIEVE_CACHED_FILES) << "\n";
-    std::cerr << "Run cmd (miss):          " << perf_us_t(ID_RUN_FOR_MISS) << "\n";
-    std::cerr << "Add to cache:            " << perf_us_t(ID_ADD_TO_CACHE) << "\n";
-    std::cerr << "Run cmd (fallback):      " << perf_us_t(ID_RUN_FOR_FALLBACK) << "\n";
-    std::cerr << "Update stats:            " << perf_us_t(ID_UPDATE_STATS) << "\n";
-    std::cerr << "\n";
-    std::cerr << "TOTAL:                   " << perf_ms_t(ID_TOTAL) << "\n";
+    ss << "Find exectuable:         " << perf_us_t(ID_FIND_EXECUTABLE) << "\n";
+    ss << "Find wrapper:            " << perf_us_t(ID_FIND_WRAPPER) << "\n";
+    ss << "Lua - Init:              " << perf_us_t(ID_LUA_INIT) << "\n";
+    ss << "Lua - Load script:       " << perf_us_t(ID_LUA_LOAD_SCRIPT) << "\n";
+    ss << "Lua - Run:               " << perf_us_t(ID_LUA_RUN) << "\n";
+    ss << "Resolve args:            " << perf_us_t(ID_RESOLVE_ARGS) << "\n";
+    ss << "Get capabilities:        " << perf_us_t(ID_GET_CAPABILITIES) << "\n";
+    ss << "Get build files:         " << perf_us_t(ID_GET_BUILD_FILES) << "\n";
+    ss << "Hash extra files:        " << perf_us_t(ID_HASH_EXTRA_FILES) << "\n";
+    ss << "Get program id:          " << perf_us_t(ID_GET_PRG_ID) << "\n";
+    ss << "Filter arguments:        " << perf_us_t(ID_FILTER_ARGS) << "\n";
+    ss << "Hash input files (DM):   " << perf_us_t(ID_HASH_INPUT_FILES) << "\n";
+    ss << "Hash include files (DM): " << perf_us_t(ID_HASH_INCLUDE_FILES) << "\n";
+    ss << "Preprocess:              " << perf_us_t(ID_PREPROCESS) << "\n";
+    ss << "Cache lookup:            " << perf_us_t(ID_CACHE_LOOKUP) << "\n";
+    ss << "Retreive cached files:   " << perf_us_t(ID_RETRIEVE_CACHED_FILES) << "\n";
+    ss << "Run cmd (miss):          " << perf_us_t(ID_RUN_FOR_MISS) << "\n";
+    ss << "Add to cache:            " << perf_us_t(ID_ADD_TO_CACHE) << "\n";
+    ss << "Run cmd (fallback):      " << perf_us_t(ID_RUN_FOR_FALLBACK) << "\n";
+    ss << "Update stats:            " << perf_us_t(ID_UPDATE_STATS) << "\n";
+    ss << "\n";
+    ss << "TOTAL:                   " << perf_ms_t(ID_TOTAL) << "\n";
 
-    // Restore format.
-    std::cerr.copyfmt(old_fmt);
+    const auto& perf_file = config::perf_file();
+    auto write_to_stderr = perf_file.empty();
+    if (!write_to_stderr) {
+      try {
+        file::append(ss.str(), perf_file);
+      } catch (const std::runtime_error&) {
+        write_to_stderr = true;
+      }
+    }
+    if (write_to_stderr) {
+      std::cerr << ss.str() << std::flush;
+    }
   }
 }
 }  // namespace perf

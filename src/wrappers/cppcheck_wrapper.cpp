@@ -122,6 +122,22 @@ bool is_supported_arg(const std::string& arg) {
   return (supported.find(arg) != supported.end()) || is_source_file(arg);
 }
 
+// Cppcheck emits a "#line <N> "<path>"" directive whenever it crosses a file boundary in its
+// preprocessed ("-E") output (e.g. when entering or leaving an included header), so we can
+// recover the full set of transitively included (local) files by scanning for those directives.
+std::set<std::string> get_included_files(const std::string& preprocessed_source) {
+  std::set<std::string> files;
+  std::istringstream iss(preprocessed_source);
+  std::string line;
+  std::smatch match;
+  while (std::getline(iss, line)) {
+    if (std::regex_match(line, match, LINE_DIRECTIVE_RE)) {
+      files.insert(file::resolve_path(match[1].str()));
+    }
+  }
+  return files;
+}
+
 std::set<std::string> get_referenced_files(const string_list_t& source_files,
                                            const std::string& preprocessed_source) {
   // Seed the result with the main source file(s) given on the command line. This is required
@@ -130,17 +146,8 @@ std::set<std::string> get_referenced_files(const string_list_t& source_files,
   // undetected.
   std::set<std::string> files(source_files.begin(), source_files.end());
 
-  // Cppcheck emits a "#line <N> "<path>"" directive whenever it crosses a file boundary in its
-  // preprocessed output (e.g. when entering or leaving an included header), so we can recover the
-  // full set of transitively included (local) files by scanning for those directives.
-  std::istringstream iss(preprocessed_source);
-  std::string line;
-  std::smatch match;
-  while (std::getline(iss, line)) {
-    if (std::regex_match(line, match, LINE_DIRECTIVE_RE)) {
-      files.insert(match[1].str());
-    }
-  }
+  const auto included_files = get_included_files(preprocessed_source);
+  files.insert(included_files.begin(), included_files.end());
 
   return files;
 }
@@ -262,6 +269,11 @@ bool cppcheck_wrapper_t::can_handle_command() {
   return cmd.find("cppcheck") != std::string::npos;
 }
 
+string_list_t cppcheck_wrapper_t::get_capabilities() {
+  // direct_mode - We support direct mode.
+  return string_list_t{"direct_mode"};
+}
+
 std::map<std::string, expected_file_t> cppcheck_wrapper_t::get_build_files() {
   std::map<std::string, expected_file_t> files;
   auto found_output_file = false;
@@ -324,6 +336,38 @@ string_list_t cppcheck_wrapper_t::get_relevant_arguments() {
   return filtered_args;
 }
 
+string_list_t cppcheck_wrapper_t::get_relevant_direct_mode_arguments() {
+  string_list_t filtered_args;
+
+  // The first argument is the compiler binary without the path.
+  filtered_args += file::get_file_part(m_args[0]);
+
+  // Note: Unlike get_relevant_arguments(), we keep -I/-D/-U here, since there is no preprocessing
+  // step to otherwise capture their effect on the (direct mode) cache key. We only need to strip
+  // arguments that purely control where output is written, since such a value may differ on every
+  // invocation (e.g. a randomly generated temporary file path) without affecting the cached
+  // result, which would otherwise prevent direct mode from ever hitting the cache.
+  for (const auto& arg_pair : m_arg_pairs) {
+    if (arg_pair.arg == "--output-file") {
+      // Special case: We want to know that we used --output-file, as it affects the program
+      // output, but we are NOT interested in the output file name at this stage.
+      filtered_args += arg_pair.arg;
+    } else {
+      filtered_args += arg_pair.get();
+    }
+  }
+
+  return filtered_args;
+}
+
+string_list_t cppcheck_wrapper_t::get_input_files() {
+  string_list_t input_files;
+  for (const auto& path : get_source_file_args()) {
+    input_files += file::resolve_path(path);
+  }
+  return input_files;
+}
+
 std::string cppcheck_wrapper_t::preprocess_source() {
   // Run the preprocessor step.
   const auto preprocessor_args = make_preprocessor_cmd();
@@ -332,6 +376,15 @@ std::string cppcheck_wrapper_t::preprocess_source() {
     throw std::runtime_error("Preprocessing command was unsuccessful.");
   }
   auto result = run_result.std_out;
+
+  // Record the transitively included files as implicit input files, so that direct mode can
+  // validate them later without rerunning Cppcheck. Note: The main source file(s) are
+  // deliberately left out here, since they are already covered by get_input_files() and hashed
+  // directly as part of the direct mode hash.
+  m_implicit_input_files.clear();
+  for (const auto& file_path : get_included_files(result)) {
+    m_implicit_input_files += file_path;
+  }
 
   // Include any suppression lists in the hash by appending them to the preprocessed source.
   bool has_inline_suppr = false;

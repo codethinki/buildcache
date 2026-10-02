@@ -470,6 +470,37 @@ string_list_t gcc_wrapper_t::get_relevant_arguments() {
   return filtered_args;
 }
 
+string_list_t gcc_wrapper_t::get_relevant_direct_mode_arguments() {
+  string_list_t filtered_args;
+
+  // The first argument is the compiler binary without the path.
+  filtered_args += file::get_file_part(m_args[0]);
+
+  // Note: Unlike get_relevant_arguments(), we keep -I/-D/-M*/--sysroot=/source-file-path here,
+  // since there is no preprocessing step to otherwise capture their effect on the (direct mode)
+  // cache key. We only strip "-o <file>", since it purely controls where output is written and
+  // may differ on every invocation (e.g. a generated temporary object path) without affecting the
+  // cached result. We deliberately keep "-MF"/"-MT"/"-MQ" (and their file name arguments), since
+  // they can affect the content of a generated dependency file, which may itself be a cached
+  // output.
+  // Note: We always skip the first arg since we have handled it already.
+  bool skip_next_arg = true;
+  for (const auto& arg : m_args) {
+    if (!skip_next_arg) {
+      if (arg == "-o") {
+        // We don't want to hash the output file path.
+        skip_next_arg = true;
+      } else {
+        filtered_args += arg;
+      }
+    } else {
+      skip_next_arg = false;
+    }
+  }
+
+  return filtered_args;
+}
+
 string_list_t gcc_wrapper_t::get_input_files() {
   string_list_t input_files;
 

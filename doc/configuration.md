@@ -28,6 +28,7 @@ The following options control the behavior of BuildCache:
 | `BUILDCACHE_MAX_LOCAL_ENTRY_SIZE` | `max_local_entry_size` | Local cache entry size limit in bytes (uncompressed) | 134217728 |
 | `BUILDCACHE_MAX_REMOTE_ENTRY_SIZE` | `max_remote_entry_size` | Remote cache entry size limit in bytes (uncompressed) | 134217728 |
 | `BUILDCACHE_PERF` | `perf` | Enable performance logging | false |
+| `BUILDCACHE_PERF_FILE` | `perf_file` | Perf report file path (falls back to `BUILDCACHE_LOG_FILE` if unset; empty means stderr) | None |
 | `BUILDCACHE_PREFIX` | `prefix` | Prefix command for cache misses | None |
 | `BUILDCACHE_READ_ONLY` | `read_only` | Only read and use the cache without updating it | false |
 | `BUILDCACHE_READ_ONLY_REMOTE` | `read_only_remote` | Only read and use the remote cache without updating it (implied by `BUILDCACHE_READ_ONLY`) | false |
