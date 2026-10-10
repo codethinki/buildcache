@@ -16,6 +16,10 @@ fail() {
   exit 1
 }
 
+is_windows() {
+  [[ "$(uname -s)" =~ ^(MINGW|MSYS) ]]
+}
+
 # buildcache is the default, and also the fallback for an unrecognized value. A missing sccache is
 # still an error when it was asked for explicitly, since silently testing the other wrapper would
 # report a pass for something that never ran.
@@ -38,8 +42,11 @@ fi
 [[ -n "${WRAPPER_EXE}" && -x "${WRAPPER_EXE}" ]] ||
   fail "${WRAPPER} executable not found at '${WRAPPER_EXE}'"
 
-# Create a temporary playground.
+# Create a temporary playground, Windows paths if needed.
 TMP_ROOT="$(mktemp -d)"
+if is_windows; then
+  TMP_ROOT="$(cygpath -m "${TMP_ROOT}")"
+fi
 cleanup() {
   if [[ "${WRAPPER}" == "sccache" ]]; then
     "${WRAPPER_EXE}" --stop-server > /dev/null 2>&1 || true
@@ -48,8 +55,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-FAKE_BIN="${TMP_ROOT}/bin"
 export FAKE_SYSROOT="${TMP_ROOT}/sysroot"
+FAKE_BIN="${FAKE_SYSROOT}/bin"
 WORK_DIR="${TMP_ROOT}/work"
 OUT_DIR="${WORK_DIR}/out"
 mkdir -p "${FAKE_BIN}" "${FAKE_SYSROOT}/lib" "${WORK_DIR}" "${OUT_DIR}"
@@ -74,6 +81,7 @@ export RUSTC_COMPILE_LOG="${TMP_ROOT}/compiles.log"
 # The fake compiler sysroot needs at least one shared library (it is hashed as part of the
 # program ID).
 echo "fake stdlib" > "${FAKE_SYSROOT}/lib/libstd-fake.so"
+echo "fake stdlib" > "${FAKE_BIN}/std-fake.dll"
 
 # The source file.
 echo 'fn answer() -> u32 { 42 }' > "${WORK_DIR}/input.rs"
@@ -91,6 +99,14 @@ case "${1:-}" in
     exit 1
     ;;
 esac
+
+abs_path() {
+  if [[ "$(uname -s)" =~ ^(MINGW|MSYS) ]]; then
+    cygpath -m "$(realpath "$1")"
+  else
+    realpath "$1"
+  fi
+}
 
 crate_name=""
 out_dir=""
@@ -172,13 +188,13 @@ if [[ ${emit_dep_info} -eq 1 ]]; then
   # "-C panic=abort" pulls in an extra source file, standing in for a real cfg(panic = "abort")
   # module. A discovery run that dropped the option would report a dependency set that does not
   # describe the compilation it is meant to describe.
-  deps="$(realpath "${input}")"
+  deps="$(abs_path "${input}")"
   if [[ ${panic_abort} -eq 1 && -f extra.rs ]]; then
-    deps="${deps} $(realpath extra.rs)"
+    deps="${deps} $(abs_path extra.rs)"
   fi
   # rustc escapes spaces in paths as "\ ", and leaves every other character alone.
   if [[ -f "with space.rs" ]]; then
-    deps="${deps} $(realpath "with space.rs" | sed 's/ /\\ /g')"
+    deps="${deps} $(abs_path "with space.rs" | sed 's/ /\\ /g')"
   fi
   {
     if [[ -n "${BUILDCACHE_TEST_BROKEN_DEPINFO:-}" ]]; then
@@ -204,6 +220,13 @@ echo "fake rmeta" > "${out_dir}/lib${crate_name}.rmeta"
 echo "fake dep-info" > "${out_dir}/${crate_name}.d"
 EOF
 chmod +x "${FAKE_BIN}/rustc"
+
+FAKE_RUSTC="${FAKE_BIN}/rustc"
+if is_windows; then
+  # The wrapper still recognizes rustc.cmd by its base name.
+  printf '@bash "%%~dp0rustc" %%*\r\n' > "${FAKE_BIN}/rustc.cmd"
+  FAKE_RUSTC="${FAKE_BIN}/rustc.cmd"
+fi
 
 # Extra rustc arguments, appended by individual test cases.
 RUSTC_EXTRA_ARGS=()
@@ -234,7 +257,7 @@ run_wrapper() {
   (
     cd "${WORK_DIR}"
     env "${value_env[@]}" ${wrapper_env[@]+"${wrapper_env[@]}"} "$@" \
-      "${WRAPPER_EXE}" "${FAKE_BIN}/rustc" \
+      "${WRAPPER_EXE}" "${FAKE_RUSTC}" \
       --crate-name test --crate-type rlib --edition=2015 \
       --emit link,metadata,dep-info --out-dir "${OUT_DIR}" \
       --diagnostic-width "${width}" \
@@ -296,10 +319,13 @@ make_static_lib() {
   dir="$(dirname "${path}")"
   base="$(basename "${path}")"
   member="${base%.a}.txt"
-  printf '%s\n' "${contents}" > "${dir}/${member}"
-  rm -f "${path}"
-  (cd "${dir}" && ar rcs "${base}" "${member}")
-  rm -f "${dir}/${member}"
+  # No ar on Windows, roll our own: magic, 60 byte header, data, pad to even.
+  {
+    printf '!<arch>\n'
+    printf '%-16s%-12s%-6s%-6s%-8s%-10s`\n' "${member}/" 0 0 0 644 "${#contents}"
+    printf '%s' "${contents}"
+    if (( ${#contents} % 2 )); then printf '\n'; fi
+  } > "${path}"
 }
 
 echo "Test: A changed env-dep value must invalidate the canonical cache entry"
@@ -396,7 +422,7 @@ expect_canonical_miss() {
 }
 
 expect_canonical_miss "A changed --cfg value must not hit" \
-  '--cfg feature="a"' '--cfg feature="b"'
+  '--cfg feature_a' '--cfg feature_b'
 
 expect_canonical_miss "A changed --edition must not hit" \
   '--edition=2018' '--edition=2021'
