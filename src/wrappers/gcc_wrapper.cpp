@@ -271,12 +271,17 @@ void gcc_wrapper_t::maybe_generate_dependency_file() const {
   std::string depfile;
   bool create_depfile = false;
   bool forced_target = false;
+  bool phony_targets = false;
   for (size_t i = 0U; i < m_args.size(); ++i) {
     const auto next_idx = i + 1U;
     if ((m_args[i] == "-M") || (m_args[i] == "-MM") || (m_args[i] == "-MD") ||
         (m_args[i] == "-MMD")) {
       // TODO(m): Handle semantic differences between -M and -MD etc.
       create_depfile = true;
+    } else if (m_args[i] == "-MP") {
+      // Dummy header rules let make tolerate deleted headers. Skip the rule
+      // block when there are no headers to avoid extra blank lines.
+      phony_targets = m_implicit_input_files.size() > 0;
     } else if ((m_args[i] == "-o") && (next_idx < m_args.size())) {
       if (!forced_target) {
         target = m_args[next_idx];
@@ -310,7 +315,16 @@ void gcc_wrapper_t::maybe_generate_dependency_file() const {
     for (const auto& include : m_implicit_input_files) {
       deps += " " + include;
     }
-    file::write(deps.join(" \\\n") + "\n", depfile);
+    auto contents = deps.join(" \\\n") + "\n";
+    if (phony_targets) {
+      string_list_t phony;
+      for (const auto& include : m_implicit_input_files) {
+        phony += include + ":";
+      }
+
+      contents += "\n" + phony.join("\n\n") + "\n";
+    }
+    file::write(contents, depfile);
     debug::log(debug::INFO) << "Generated dependency file: " << depfile;
   }
 }
