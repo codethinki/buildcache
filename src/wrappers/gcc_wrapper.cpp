@@ -188,8 +188,9 @@ bool gcc_wrapper_t::is_arg_plus_file_name(const std::string& arg) {
 }
 
 bool gcc_wrapper_t::is_source_file(const std::string& arg) {
+  static const std::set<std::string> source_exts = {".c", ".cc", ".cpp", ".cxx", ".m", ".mm"};
   const auto ext = lower_case(file::get_extension(arg));
-  return ((ext == ".cpp") || (ext == ".cc") || (ext == ".cxx") || (ext == ".c"));
+  return source_exts.find(ext) != source_exts.end();
 }
 
 gcc_wrapper_t::gcc_wrapper_t(const file::exe_path_t& exe_path,
