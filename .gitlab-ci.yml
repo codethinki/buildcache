@@ -49,6 +49,7 @@ stages:
     # Run system tests.
     - ../test_scripts/run_file_lock_stresstest.sh
     - ../test_scripts/build_with_buildcache.sh
+    - ../test_scripts/run_gcc_dependency_tests.sh
 
     # Run static checks
     - cd ..
