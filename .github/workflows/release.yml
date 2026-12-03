@@ -1,0 +1,86 @@
+# builds and tests every push, a tag `v*-cth.*` also creates the release that the other projects download
+name: Release
+
+on:
+  push:
+    branches: [cth]
+    tags: ['v*-cth.*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDISABLE_SSL=on
+          cmake --build build
+
+      - name: Test
+        working-directory: build
+        run: |
+          ctest -j 4 --output-on-failure
+          for compiler in g++ clang++; do
+            CXX=$compiler ../test_scripts/run_gcc_dependency_tests.sh
+            CXX=$compiler ../test_scripts/run_gcc_pch_tests.sh
+          done
+
+      - name: Package
+        run: |
+          cmake --install build --prefix buildcache --strip
+          tar -czf buildcache-linux-amd64.tar.gz buildcache
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: buildcache-linux-amd64.tar.gz
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          cmake -S src -B build -A x64
+          cmake --build build --config Release
+
+      - name: Test
+        working-directory: build
+        run: ctest -j 4 -C Release --output-on-failure
+
+      - name: Package
+        run: |
+          cmake --install build --config Release --prefix buildcache
+          7z a -tzip -mx=9 buildcache-windows.zip buildcache
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: buildcache-windows.zip
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" buildcache-linux-amd64.tar.gz buildcache-windows.zip
+          --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME"
+          --notes "upstream master with the fix for precompiled headers of gcc and clang"
