@@ -38,6 +38,9 @@ private:
   std::map<std::string, expected_file_t> get_build_files() override;
   std::string get_program_id() override;
   std::map<std::string, std::string> get_relevant_env_vars() override;
+  string_list_t get_include_list_args(const std::string& dependency_file) const override;
+  string_list_t get_include_files(const std::string& std_err,
+                                  const std::string& dependency_file) override;
 };
 }  // namespace bcache
 
