@@ -53,17 +53,7 @@ private:
   void resolve_args() override;
   string_list_t parse_args(const string_list_t& args);
   string_list_t parse_response_file(const std::string& filename);
-
-  /// @brief Get the compiler arguments for listing the include files during preprocessing.
-  /// @param dependency_file The path to a file that the compiler may write the list to.
-  virtual string_list_t get_include_list_args(const std::string& dependency_file) const;
-
-  /// @brief Get the include files that were listed during preprocessing.
-  /// @param std_err The standard error output of the preprocessor command.
-  /// @param dependency_file The path that was passed to @c get_include_list_args.
-  virtual string_list_t get_include_files(const std::string& std_err,
-                                          const std::string& dependency_file);
-
+  virtual string_list_t get_include_files(const std::string& std_err) const;
   void maybe_generate_dependency_file() const;
 };
 }  // namespace bcache

@@ -28,6 +28,7 @@
 #include <config/configuration.hpp>
 #include <sys/sys_utils.hpp>
 
+#include <algorithm>
 #include <fstream>
 #include <regex>
 #include <set>
@@ -124,63 +125,41 @@ string_list_t make_preprocessor_cmd(const string_list_t& args,
   preprocess_args += std::string("-o");
   preprocess_args += preprocessed_file;
 
+  // Add argument for listing include files (used for direct mode and dependency files).
+  preprocess_args += std::string("-H");  // Supported by gcc, clang and ghc
+
   return preprocess_args;
 }
 
-bool is_precompiled_header_compilation(const string_list_t& args) {
-  // E.g. "-x c++-header". CMake uses this form for both GCC and Clang.
-  bool is_language_arg = false;
-  for (const auto& arg : args) {
-    if ((is_language_arg || starts_with(arg, "-x")) && ends_with(arg, "-header")) {
-      return true;
-    }
-    is_language_arg = (arg == "-x");
-  }
-
-  // E.g. "gcc foo.h -o foo.h.gch".
-  bool is_output_arg = false;
-  for (const auto& arg : args) {
-    if (is_output_arg) {
-      const auto ext = lower_case(file::get_extension(arg));
-      return (ext == ".gch") || (ext == ".pch");
-    }
-    is_output_arg = (arg == "-o");
-  }
-  return false;
+bool creates_precompiled_header(const string_list_t& args) {
+  return std::any_of(args.begin(), args.end(), [](const std::string& arg) {
+    // E.g. "-x c++-header" or "-o foo.h.gch".
+    return ends_with(arg, "-header") || ends_with(arg, ".gch");
+  });
 }
 
-// Parse the prerequisites of a dependency file with a single rule (in Makefile format).
-string_list_t parse_prerequisites(const std::string& rule) {
-  string_list_t result;
-  std::string path;
-  const auto finish_path = [&result, &path]() {
-    if (!path.empty()) {
-      result += path;
-      path.clear();
-    }
-  };
+bool has_include_arg(const string_list_t& args) {
+  return std::any_of(args.begin(), args.end(), [](const std::string& arg) {
+    // E.g. "-include cmake_pch.hxx" or "-include-pch cmake_pch.hxx.pch".
+    return starts_with(arg, "-include");
+  });
+}
 
-  const auto targets_end = rule.find(':');
-  if (targets_end == std::string::npos) {
-    return result;
-  }
-  for (auto i = targets_end + 1U; i < rule.size(); ++i) {
-    const auto c = rule[i];
-    const auto next = (i + 1U) < rule.size() ? rule[i + 1U] : '\0';
-    if (c == '\\' && (next == '\n' || next == '\r')) {
-      // This is a line continuation.
-      finish_path();
-    } else if ((c == '\\' && (next == ' ' || next == '#')) || (c == '$' && next == '$')) {
-      // This is an escaped character that is part of the path.
-      path += next;
-      ++i;
-    } else if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-      finish_path();
-    } else {
-      path += c;
+// Get all the prerequisites, except the source files, of a dependency file with a single rule.
+string_list_t get_prerequisites(const std::string& dependency_file,
+                                const string_list_t& source_files) {
+  const auto rule = file::read(dependency_file);
+  const std::regex path_re(R"((\\[ #]|[^\s\\]|\\(?=\S))+)");
+  const std::regex escape_re(R"(\\([ #])|\$(\$))");
+
+  string_list_t result;
+  const auto prerequisites_start = rule.begin() + static_cast<std::ptrdiff_t>(rule.find(": ") + 1U);
+  for (std::sregex_iterator it(prerequisites_start, rule.end(), path_re), end; it != end; ++it) {
+    const auto path = file::resolve_path(std::regex_replace(it->str(), escape_re, "$1$2"));
+    if (std::find(source_files.begin(), source_files.end(), path) == source_files.end()) {
+      result += path;
     }
   }
-  finish_path();
   return result;
 }
 
@@ -289,27 +268,25 @@ string_list_t gcc_wrapper_t::parse_response_file(const std::string& filename) {
   return parsed_file_contents;
 }
 
-string_list_t gcc_wrapper_t::get_include_list_args(const std::string& dependency_file) const {
-  // Note: We do not use -H, since it does not list the files that are included via a command line
-  // argument (e.g. "-include cmake_pch.hxx"). The target name is irrelevant, but it must not
-  // contain a colon.
-  return string_list_t{"-MD", "-MF", dependency_file, "-MT", "target"};
-}
+string_list_t gcc_wrapper_t::get_include_files(const std::string& std_err) const {
+  // Turn the std_err string into a list of strings.
+  // TODO(m): Is this correct on Windows for instance?
+  string_list_t lines(std_err, "\n");
 
-string_list_t gcc_wrapper_t::get_include_files(const std::string& /* std_err */,
-                                               const std::string& dependency_file) {
-  // The source file is also a prerequisite, but it is not an include file.
-  std::set<std::string> source_files;
-  for (const auto& source_file : get_input_files()) {
-    source_files.insert(source_file);
-  }
+  // TODO(m): Also include implicit includes such as "/usr/include/stdc-predef.h".
 
-  // Extract all unique include paths.
+  // Extract all unique include paths. Include path references in std_err start with one or more
+  // periods (.) followed by a single space character, and finally the full path. In the regex we
+  // also trim leading and trailing whitespaces from the path, just for good measure.
+  const std::regex incpath_re(R"(\.+\s+(.*[^\s])\s*)");
   std::set<std::string> includes;
-  for (const auto& prerequisite : parse_prerequisites(file::read(dependency_file))) {
-    const auto include = file::resolve_path(prerequisite);
-    if (source_files.find(include) == source_files.end()) {
-      includes.insert(include);
+  for (const auto& line : lines) {
+    std::smatch match;
+    if (std::regex_match(line, match, incpath_re)) {
+      if (match.size() == 2) {
+        const auto& include = match[1].str();
+        includes.insert(file::resolve_path(include));
+      }
     }
   }
 
@@ -609,26 +586,34 @@ std::string gcc_wrapper_t::preprocess_source() {
 
   // Run the preprocessor step.
   file::tmp_file_t preprocessed_file(sys::get_local_temp_folder(), ".i");
-  file::tmp_file_t dependency_file(sys::get_local_temp_folder(), ".d");
   auto preprocessor_args = make_preprocessor_cmd(m_args, preprocessed_file.path());
-  preprocessor_args += get_include_list_args(dependency_file.path());
+
+  // The -H option does not list files that are included via the -include option (which is how CMake
+  // includes precompiled headers), so for those commands we need a dependency file.
+  file::tmp_file_t dependency_file(sys::get_local_temp_folder(), ".d");
+  const auto use_dependency_file = has_include_arg(m_args) || creates_precompiled_header(m_args);
+  if (use_dependency_file) {
+    preprocessor_args += "-Wp,-MD," + dependency_file.path();
+  }
+
   auto result = sys::run(preprocessor_args);
   if (result.return_code != 0) {
     throw std::runtime_error("Preprocessing command was unsuccessful.");
   }
 
-  // Collect all the include files (used for direct mode and dependency files).
-  m_implicit_input_files = get_include_files(result.std_err, dependency_file.path());
+  // Collect all the include files. Unless we have a dependency file, they are reported in std_err.
+  m_implicit_input_files = use_dependency_file
+                               ? get_prerequisites(dependency_file.path(), get_input_files())
+                               : get_include_files(result.std_err);
 
   // Read and return the preprocessed file.
   return file::read(preprocessed_file.path());
 }
 
 std::string gcc_wrapper_t::get_post_preprocess_hash_content() {
-  // A precompiled header contains the complete preprocessor state of its headers, including macros
-  // that are only used by the source files that include it. The preprocessed output does not
-  // contain any macro definitions, so we also have to hash the content of the headers.
-  if (!is_precompiled_header_compilation(m_args)) {
+  // A precompiled header contains macros, but the preprocessed output does not. Hash the content of
+  // all the headers instead.
+  if (!creates_precompiled_header(m_args)) {
     return std::string();
   }
 

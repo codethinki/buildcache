@@ -101,14 +101,4 @@ std::map<std::string, std::string> qcc_wrapper_t::get_relevant_env_vars() {
 
   return env_vars;
 }
-
-string_list_t qcc_wrapper_t::get_include_list_args(const std::string& /* dependency_file */) const {
-  // We can't list the include files (see get_capabilities).
-  return string_list_t{};
-}
-
-string_list_t qcc_wrapper_t::get_include_files(const std::string& /* std_err */,
-                                               const std::string& /* dependency_file */) {
-  return string_list_t{};
-}
 }  // namespace bcache

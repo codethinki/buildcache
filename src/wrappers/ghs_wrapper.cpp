@@ -70,12 +70,7 @@ ghs_wrapper_t::ghs_wrapper_t(const file::exe_path_t& exe_path, const string_list
     : gcc_wrapper_t(exe_path, args, "ghs") {
 }
 
-string_list_t ghs_wrapper_t::get_include_list_args(const std::string& /* dependency_file */) const {
-  return string_list_t{"-H"};
-}
-
-string_list_t ghs_wrapper_t::get_include_files(const std::string& std_err,
-                                               const std::string& /* dependency_file */) {
+string_list_t ghs_wrapper_t::get_include_files(const std::string& std_err) const {
   // Turn the std_err string into a list of strings.
   // TODO(m): Is this correct on Windows for instance?
   string_list_t lines(std_err, "\n");
