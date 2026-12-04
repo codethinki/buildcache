@@ -28,6 +28,7 @@
 #include <config/configuration.hpp>
 #include <sys/sys_utils.hpp>
 
+#include <algorithm>
 #include <fstream>
 #include <regex>
 #include <set>
@@ -36,7 +37,7 @@
 namespace bcache {
 namespace {
 // Tick this to a new number if the format has changed in a non-backwards-compatible way.
-const std::string HASH_VERSION = "4";
+const std::string HASH_VERSION = "5";
 
 bool has_debug_symbols(const string_list_t& args) {
   // TODO(m): Handle more debug options (e.g. -g0, -gxcoff3, ...).
@@ -128,6 +129,38 @@ string_list_t make_preprocessor_cmd(const string_list_t& args,
   preprocess_args += std::string("-H");  // Supported by gcc, clang and ghc
 
   return preprocess_args;
+}
+
+bool creates_precompiled_header(const string_list_t& args) {
+  return std::any_of(args.begin(), args.end(), [](const std::string& arg) {
+    // E.g. "-x c++-header" or "-o foo.h.gch".
+    return ends_with(arg, "-header") || ends_with(arg, ".gch");
+  });
+}
+
+bool has_include_arg(const string_list_t& args) {
+  return std::any_of(args.begin(), args.end(), [](const std::string& arg) {
+    // E.g. "-include cmake_pch.hxx" or "-include-pch cmake_pch.hxx.pch".
+    return starts_with(arg, "-include");
+  });
+}
+
+// Get all the prerequisites, except the source files, of a dependency file with a single rule.
+string_list_t get_prerequisites(const std::string& dependency_file,
+                                const string_list_t& source_files) {
+  const auto rule = file::read(dependency_file);
+  const std::regex path_re(R"((\\[ #]|[^\s\\]|\\(?=\S))+)");
+  const std::regex escape_re(R"(\\([ #])|\$(\$))");
+
+  string_list_t result;
+  const auto prerequisites_start = rule.begin() + static_cast<std::ptrdiff_t>(rule.find(": ") + 1U);
+  for (std::sregex_iterator it(prerequisites_start, rule.end(), path_re), end; it != end; ++it) {
+    const auto path = file::resolve_path(std::regex_replace(it->str(), escape_re, "$1$2"));
+    if (std::find(source_files.begin(), source_files.end(), path) == source_files.end()) {
+      result += path;
+    }
+  }
+  return result;
 }
 
 // Check a few different known alternative names of a file, in the same directory as the invoked
@@ -553,17 +586,42 @@ std::string gcc_wrapper_t::preprocess_source() {
 
   // Run the preprocessor step.
   file::tmp_file_t preprocessed_file(sys::get_local_temp_folder(), ".i");
-  const auto preprocessor_args = make_preprocessor_cmd(m_args, preprocessed_file.path());
+  auto preprocessor_args = make_preprocessor_cmd(m_args, preprocessed_file.path());
+
+  // The -H option does not list files that are included via the -include option (which is how CMake
+  // includes precompiled headers), so for those commands we need a dependency file.
+  file::tmp_file_t dependency_file(sys::get_local_temp_folder(), ".d");
+  const auto use_dependency_file = has_include_arg(m_args) || creates_precompiled_header(m_args);
+  if (use_dependency_file) {
+    preprocessor_args += "-Wp,-MD," + dependency_file.path();
+  }
+
   auto result = sys::run(preprocessor_args);
   if (result.return_code != 0) {
     throw std::runtime_error("Preprocessing command was unsuccessful.");
   }
 
-  // Collect all the include files. They are reported in std_err.
-  m_implicit_input_files = get_include_files(result.std_err);
+  // Collect all the include files. Unless we have a dependency file, they are reported in std_err.
+  m_implicit_input_files = use_dependency_file
+                               ? get_prerequisites(dependency_file.path(), get_input_files())
+                               : get_include_files(result.std_err);
 
   // Read and return the preprocessed file.
   return file::read(preprocessed_file.path());
+}
+
+std::string gcc_wrapper_t::get_post_preprocess_hash_content() {
+  // A precompiled header contains macros, but the preprocessed output does not. Hash the content of
+  // all the headers instead.
+  if (!creates_precompiled_header(m_args)) {
+    return std::string();
+  }
+
+  hasher_t include_hasher;
+  for (const auto& include : m_implicit_input_files) {
+    include_hasher.update_from_file(include);
+  }
+  return include_hasher.final().as_string();
 }
 
 void gcc_wrapper_t::finalize_after_hit() {
